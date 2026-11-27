@@ -35,13 +35,23 @@ export function Header({
   }, [currentUser]);
 
   // Follow the server prop when it changes (full refresh / router.refresh).
+  // Guard by identity: the server builds a fresh object on every render,
+  // so only adopt it when the user actually changed, to avoid pointless
+  // re-renders (and any feedback into the auth listener below).
   useEffect(() => {
-    setCurrentUser(user);
+    setCurrentUser((prev) =>
+      prev?.id === user?.id && prev?.role === user?.role ? prev : user
+    );
   }, [user]);
 
-  // Subscribe to client-side auth changes and re-check the live session
-  // whenever the route changes (login/logout navigate). Updates the header
-  // immediately, with no page refresh, in both directions.
+  // Subscribe ONCE to client-side auth changes and keep the header in sync
+  // from the live Supabase session. The header updates purely from client
+  // state — no router.refresh() here. Calling router.refresh() from inside
+  // the auth listener re-rendered the server layout, which re-fed the
+  // header and re-fired the listener: that feedback loop crashed every
+  // page that renders the header (the auth pages, which have no header,
+  // stayed fine). The listener alone already fires on login/logout, so
+  // the header still flips immediately, with no refresh.
   useEffect(() => {
     const supabase = createBrowserSupabaseClient();
     let mounted = true;
@@ -77,7 +87,6 @@ export function Header({
         event === "USER_UPDATED"
       ) {
         void syncFromSession(session?.user?.id ?? null);
-        router.refresh();
       }
     });
 
@@ -85,7 +94,11 @@ export function Header({
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [pathname, router]);
+    // Subscribe once on mount. Auth changes arrive via the listener; the
+    // header must not re-subscribe (and re-create the Supabase client) on
+    // every navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
