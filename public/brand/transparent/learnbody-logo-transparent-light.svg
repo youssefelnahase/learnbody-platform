@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="800" viewBox="0 0 2400 800">
+  <rect x="60" y="80" width="640" height="640" rx="130" fill="#1B3A5C"/>
+  <text x="130" y="560" font-family="Georgia, serif" font-size="520" font-weight="bold" fill="#C9A84C">L</text>
+  <text x="780" y="470" font-family="Montserrat, Arial, sans-serif" font-size="235" font-weight="bold" fill="#1B3A5C">Learn<tspan fill="#C9A84C">Body</tspan></text>
+  <text x="786" y="580" font-family="Montserrat, Arial, sans-serif" font-size="62" font-weight="bold" letter-spacing="6" fill="#1B3A5C">LEARN YOUR BODY, IN 60 SECONDS.</text>
+</svg>

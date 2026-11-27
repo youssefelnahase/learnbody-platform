@@ -1,0 +1,59 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learnbody-platform",
+  "main": "vinext/server/fetch-handler",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "learn.elnahas.pp.ua",
+      "custom_domain": true
+    }
+  ],
+  "placement": {
+    "mode": "smart"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    }
+  },
+  "assets": {
+    "directory": "dist/client",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*", "!/_next/static/*", "!/*/_next/static/*"]
+  },
+  "r2_buckets": [
+    {
+      "binding": "LEARNBODY_VIDEOS",
+      "bucket_name": "learnbody-videos"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://pxfxpfpssxjulahazkcu.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_sM1JQYV2xP66LgtV7gMcAw_0lXHRqeZ",
+    "NEXT_PUBLIC_SITE_URL": "https://learn.elnahas.pp.ua",
+    "NEXT_PUBLIC_BLOG_URL": "https://blog.elnahas.pp.ua",
+    "NEXT_PUBLIC_CONTACT_EMAIL": "support@elnahas.pp.ua",
+    "NEXT_PUBLIC_GA_MEASUREMENT_ID": "",
+    "PRODUCT_DEFAULT_PRICE_EGP": "75",
+    "R2_BUCKET_NAME": "learnbody-videos",
+    "R2_ACCOUNT_ID": "b11f7e00fa7502ebf786e50a668c0d88",
+    "R2_ENDPOINT": "https://b11f7e00fa7502ebf786e50a668c0d88.r2.cloudflarestorage.com"
+  },
+  "secrets": {
+    "required": [
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "R2_ACCESS_KEY_ID",
+      "R2_SECRET_ACCESS_KEY"
+    ]
+  }
+}

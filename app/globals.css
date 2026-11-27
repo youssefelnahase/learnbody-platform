@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+:root {
+  --lb-navy: #1B3A5C;
+  --lb-navy-light: #2A5F8F;
+  --lb-midnight: #0F2640;
+  --lb-gold: #C9A84C;
+  --lb-gold-light: #E8D5A0;
+  --lb-gold-deep: #A8892E;
+  --lb-cream: #F5F0E8;
+  --lb-sand: #E8D5B7;
+  --lb-sky: #38BDF8;
+  --lb-green: #10B981;
+  --lb-ink: #1E293B;
+  --lb-muted: #5A6B7C;
+  --lb-muted-light: #B8C6D4;
+  --lb-radius: 18px;
+  --lb-shadow: 0 8px 24px rgba(15, 38, 64, 0.12);
+  --lb-shadow-sm: 0 4px 14px rgba(15, 38, 64, 0.08);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: #FFFFFF;
+  color: var(--lb-ink);
+  font-family: var(--font-montserrat), var(--font-cairo), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+html[dir="rtl"] body {
+  font-family: var(--font-cairo), var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-cinzel), Georgia, serif;
+}
+
+.font-latin {
+  font-family: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+}
+
+.lb-card {
+  background-color: #FFFFFF;
+  border-radius: var(--lb-radius);
+  box-shadow: var(--lb-shadow);
+}
+
+.lb-btn-gold {
+  background-color: var(--lb-gold);
+  color: var(--lb-midnight);
+  font-weight: 700;
+  border-radius: 24px;
+  transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 4px 14px rgba(201, 168, 76, 0.28);
+}
+
+.lb-btn-gold:hover {
+  filter: brightness(0.96);
+  transform: translateY(-1px);
+}
+
+.lb-btn-outline-navy {
+  background-color: transparent;
+  color: var(--lb-navy);
+  border: 2px solid var(--lb-navy);
+  font-weight: 700;
+  border-radius: 24px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lb-btn-outline-navy:hover {
+  background-color: rgba(27, 58, 92, 0.06);
+}
+
+.lb-btn-outline-sky {
+  background-color: transparent;
+  color: var(--lb-sky);
+  border: 2px solid var(--lb-sky);
+  font-weight: 700;
+  border-radius: 24px;
+  transition: background-color 0.15s ease;
+}
+
+.lb-btn-outline-sky:hover {
+  background-color: rgba(56, 189, 248, 0.1);
+}
+
+/* 3D Flashcard flip helpers */
+.lb-perspective {
+  perspective: 1200px;
+}
+
+.lb-preserve-3d {
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.lb-backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.lb-rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Subtle custom scrollbar for horizontal chips on mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

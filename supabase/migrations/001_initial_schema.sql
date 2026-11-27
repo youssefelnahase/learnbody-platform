@@ -1,0 +1,11 @@
+-- LearnBody Platform Initial Schema (archived from Supabase setup)
+-- Applied to project: learnbody-platform (eu-central-1)
+-- See schema documentation in ../learn-platform-build-spec.md Section 6 & 17-19
+-- Full DDL executed in Supabase SQL Editor on 2026-11-27.
+
+-- Tables:
+-- profiles, admins, courses, modules, lessons, lesson_assets,
+-- questions, flashcards, learning_paths, path_progress, purchases,
+-- lesson_progress, user_question_progress, user_flashcard_progress,
+-- wishlists, course_reviews, certificates, discounts, waitlist,
+-- media_library, site_settings, audit_logs
