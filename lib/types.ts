@@ -234,3 +234,16 @@ export const CATEGORIES: Array<{
   { slug: "cardiology", color: "#E07A6E", letterEn: "C", letterAr: "ق", plannedCount: 4 },
   { slug: "pharma", color: "#8B5CF6", letterEn: "Ph", letterAr: "ف", plannedCount: 10 },
 ];
+
+/**
+ * Full English category names, shared by the admin (which used to render the
+ * raw slugs "internal" / "pharma") and matching the public labels in
+ * messages/en.json ("Internal Medicine" / "Pharmacology").
+ */
+export const CATEGORY_LABELS: Record<CategorySlug, string> = {
+  physiology: "Physiology",
+  anatomy: "Anatomy",
+  internal: "Internal Medicine",
+  cardiology: "Cardiology",
+  pharma: "Pharmacology",
+};

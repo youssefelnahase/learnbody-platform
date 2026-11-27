@@ -16,7 +16,11 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(
-    urlError === "admin_required" ? "Admin authorization is required." : null
+    urlError === "admin_required"
+      ? "Admin authorization is required."
+      : urlError === "auth_link_invalid"
+        ? t.auth.authLinkInvalid
+        : null
   );
   const [loading, setLoading] = useState(false);
 

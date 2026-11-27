@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin, logAdminAction, AuthError } from "@/lib/auth-guards";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { effectiveStatus } from "@/lib/content-status";
+import type { ContentStatus } from "@/lib/types";
 
 const questionInputSchema = z.object({
   question_en: z.string().min(1),
@@ -49,13 +51,51 @@ const lessonSchema = z.object({
   flashcards: z.array(flashcardInputSchema).optional(),
 });
 
+/**
+ * Resolve a lesson's parent course and whether the course has a single
+ * lesson. The course status is the single source of truth for visibility:
+ * - Single-lesson course: the lesson drives the course — changing the
+ *   lesson status mirrors it onto the course (the previous publish-only
+ *   sync, extended to every status).
+ * - Multi-lesson course: a lesson can never be more visible than its
+ *   course, so a requested status above the course status is clamped down.
+ */
+async function resolveLessonCourse(
+  admin: ReturnType<typeof createAdminSupabaseClient>,
+  lessonId: string
+): Promise<{ courseId: string | null; courseStatus: ContentStatus; singleLesson: boolean }> {
+  const { data: lessonRow } = await admin
+    .from("lessons")
+    .select("id, module_id, modules!inner(course_id)")
+    .eq("id", lessonId)
+    .maybeSingle();
+  const courseId =
+    (lessonRow as { modules?: { course_id?: string } } | null)?.modules?.course_id ?? null;
+  if (!courseId) return { courseId: null, courseStatus: "draft", singleLesson: false };
+
+  const [{ data: courseRow }, { data: courseModules }] = await Promise.all([
+    admin.from("courses").select("status").eq("id", courseId).maybeSingle(),
+    admin.from("modules").select("id").eq("course_id", courseId),
+  ]);
+  const courseStatus = (courseRow?.status as ContentStatus | undefined) ?? "draft";
+  const moduleIds = (courseModules ?? []).map((m) => m.id);
+  let lessonCount = 0;
+  if (moduleIds.length > 0) {
+    const { count } = await admin
+      .from("lessons")
+      .select("id", { count: "exact", head: true })
+      .in("module_id", moduleIds);
+    lessonCount = count ?? 0;
+  }
+  return { courseId, courseStatus, singleLesson: lessonCount <= 1 };
+}
+
 export async function GET(request: Request) {
   try {
     await requireAdmin();
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     const admin = createAdminSupabaseClient();
-
     if (id) {
       const [{ data: lesson }, { data: assets }, { data: questions }, { data: flashcards }] =
         await Promise.all([
@@ -70,7 +110,7 @@ export async function GET(request: Request) {
     const [{ data: lessons }, { data: modules }, { data: courses }] = await Promise.all([
       admin.from("lessons").select("*").order("created_at", { ascending: false }),
       admin.from("modules").select("id, course_id, title_en"),
-      admin.from("courses").select("id, slug, title_en, category"),
+      admin.from("courses").select("id, slug, title_en, category, status"),
     ]);
 
     return NextResponse.json({
@@ -178,7 +218,22 @@ export async function PATCH(request: Request) {
 
     // Quick status change shortcut (Draft -> In review -> Published)
     if (body.quickStatus) {
-      const nextStatus = z.enum(["draft", "in_review", "coming_soon", "published"]).parse(body.quickStatus);
+      const requested = z
+        .enum(["draft", "in_review", "coming_soon", "published"])
+        .parse(body.quickStatus) as ContentStatus;
+      const { courseId, courseStatus, singleLesson } = await resolveLessonCourse(admin, id);
+
+      // A lesson can never be more visible than its course (multi-lesson
+      // courses); a single-lesson course mirrors the lesson status instead.
+      let nextStatus = requested;
+      let note: string | null = null;
+      if (courseId && !singleLesson) {
+        nextStatus = effectiveStatus(requested, courseStatus);
+        if (nextStatus !== requested) {
+          note = `Lesson status limited to "${nextStatus.replace("_", " ")}" — its course is "${courseStatus.replace("_", " ")}". Publish the course first to make the lesson more visible.`;
+        }
+      }
+
       const { data: updated, error } = await admin
         .from("lessons")
         .update({
@@ -193,10 +248,10 @@ export async function PATCH(request: Request) {
 
       if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-      // Sync parent course status when publishing or unpublishing a single-lesson course
-      const courseId = (updated as { modules?: { course_id?: string } })?.modules?.course_id;
-      if (courseId && nextStatus === "published") {
-        await admin.from("courses").update({ status: "published" }).eq("id", courseId);
+      // Sync parent course status for single-lesson courses (the lesson
+      // drives the course, publishing or unpublishing it).
+      if (courseId && singleLesson) {
+        await admin.from("courses").update({ status: nextStatus }).eq("id", courseId);
       }
 
       await logAdminAction({
@@ -208,7 +263,7 @@ export async function PATCH(request: Request) {
         details: { status: nextStatus },
       });
 
-      return NextResponse.json({ lesson: updated });
+      return NextResponse.json({ lesson: updated, note });
     }
 
     const parsed = lessonSchema.partial().safeParse(body);
@@ -216,6 +271,25 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid update" }, { status: 400 });
     }
     const d = parsed.data;
+
+    // Resolve the parent course before applying a status change: a lesson
+    // can never be more visible than its course (multi-lesson courses), or
+    // drives its single-lesson course (mirror, see resolveLessonCourse).
+    let courseIdForSync: string | null = null;
+    let singleLessonCourse = false;
+    let effectiveLessonStatus = d.status as ContentStatus | undefined;
+    let statusNote: string | null = null;
+    if (d.status) {
+      const resolved = await resolveLessonCourse(admin, id);
+      courseIdForSync = resolved.courseId;
+      singleLessonCourse = resolved.singleLesson;
+      if (resolved.courseId && !resolved.singleLesson) {
+        effectiveLessonStatus = effectiveStatus(d.status, resolved.courseStatus);
+        if (effectiveLessonStatus !== d.status) {
+          statusNote = `Lesson status limited to "${effectiveLessonStatus.replace("_", " ")}" — its course is "${resolved.courseStatus.replace("_", " ")}".`;
+        }
+      }
+    }
 
     const { data: updated, error } = await admin
       .from("lessons")
@@ -233,10 +307,10 @@ export async function PATCH(request: Request) {
         ...(d.r2_subtitles_ar_key !== undefined ? { r2_subtitles_ar_key: d.r2_subtitles_ar_key } : {}),
         ...(d.transcript_en !== undefined ? { transcript_en: d.transcript_en } : {}),
         ...(d.transcript_ar !== undefined ? { transcript_ar: d.transcript_ar } : {}),
-        ...(d.status
+        ...(effectiveLessonStatus
           ? {
-              status: d.status,
-              ...(d.status === "published"
+              status: effectiveLessonStatus,
+              ...(effectiveLessonStatus === "published"
                 ? { medical_reviewed_at: new Date().toISOString(), medical_reviewed_by: actor.id }
                 : {}),
             }
@@ -248,9 +322,11 @@ export async function PATCH(request: Request) {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-    const courseId = (updated as { modules?: { course_id?: string } })?.modules?.course_id;
-    if (courseId && d.status === "published") {
-      await admin.from("courses").update({ status: "published" }).eq("id", courseId);
+    // Single-lesson course: the lesson status mirrors onto the course.
+    const courseId =
+      courseIdForSync ?? (updated as { modules?: { course_id?: string } })?.modules?.course_id;
+    if (courseId && singleLessonCourse && effectiveLessonStatus) {
+      await admin.from("courses").update({ status: effectiveLessonStatus }).eq("id", courseId);
     }
 
     if (
@@ -299,10 +375,10 @@ export async function PATCH(request: Request) {
       action: "update_lesson",
       entityType: "lesson",
       entityId: id,
-      details: { status: d.status },
+      details: { status: effectiveLessonStatus ?? d.status },
     });
 
-    return NextResponse.json({ lesson: updated });
+    return NextResponse.json({ lesson: updated, note: statusNote });
   } catch (err) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });

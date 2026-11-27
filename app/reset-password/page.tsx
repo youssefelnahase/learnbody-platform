@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthCardShell } from "@/components/AuthCardShell";
 import { useI18n } from "@/components/I18nProvider";
@@ -13,6 +14,20 @@ export default function ResetPasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // The page is only reachable with a valid recovery session, created by
+  // /auth/confirm from the email link. Without one the form must not be
+  // shown at all — an update could never succeed.
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [hasSession, setHasSession] = useState(false);
+
+  useEffect(() => {
+    const supabase = createBrowserSupabaseClient();
+    supabase.auth
+      .getUser()
+      .then(({ data }) => setHasSession(Boolean(data.user)))
+      .catch(() => setHasSession(false))
+      .finally(() => setCheckingSession(false));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +53,35 @@ export default function ResetPasswordPage() {
       setLoading(false);
     }
   };
+
+  if (checkingSession) {
+    return (
+      <AuthCardShell title={t.auth.resetTitle} subtitle={t.auth.resetSubtitle}>
+        <p className="py-6 text-center text-sm text-[#5A6B7C]">{t.auth.resetLinkChecking}</p>
+      </AuthCardShell>
+    );
+  }
+
+  if (!hasSession) {
+    return (
+      <AuthCardShell title={t.auth.resetTitle} subtitle={t.auth.resetSubtitle}>
+        <div className="space-y-4">
+          <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+            {t.auth.resetLinkInvalid}
+          </p>
+          <p className="text-sm leading-relaxed text-[#5A6B7C]">
+            {t.auth.resetLinkInvalidDesc}
+          </p>
+          <Link
+            href={localizeHref("/forgot-password")}
+            className="lb-btn-gold w-full h-12 inline-flex items-center justify-center text-sm"
+          >
+            {t.auth.requestNewLink}
+          </Link>
+        </div>
+      </AuthCardShell>
+    );
+  }
 
   return (
     <AuthCardShell title={t.auth.resetTitle} subtitle={t.auth.resetSubtitle}>

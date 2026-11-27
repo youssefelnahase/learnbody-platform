@@ -22,9 +22,9 @@ export default async function PricingPage() {
   const isAr = locale === "ar";
   const prefix = isAr ? "/ar" : "";
 
-  const discountedCourses = courses.filter(
-    (c) => typeof c.old_price_egp === "number" && c.old_price_egp > c.price_egp
-  );
+  // NOTE: no discount section — the "was EGP 100" old price was never a
+  // real price, so no saving may be advertised until the owner sets a real
+  // previous price. The default price (EGP 75) is unchanged.
 
   return (
     <div className="bg-[#F5F0E8] min-h-screen py-14 px-4 pb-24">
@@ -150,26 +150,6 @@ export default async function PricingPage() {
             </Link>
           </div>
         </div>
-
-        {discountedCourses.length > 0 && (
-          <div className="lb-card p-6 space-y-2">
-            <h2 className="text-base font-bold text-[#0F2640]">
-              {isAr ? "عروض وخصومات حالية" : "Active topic offers"}
-            </h2>
-            <div className="flex flex-wrap gap-3 text-xs">
-              {discountedCourses.map((c) => (
-                <Link
-                  key={c.id}
-                  href={`${prefix}/courses/${c.slug}`}
-                  className="rounded-full bg-[#F5F0E8] px-3.5 py-1.5 font-semibold text-[#0F2640] hover:border hover:border-[#C9A84C]"
-                >
-                  {isAr && c.title_ar ? c.title_ar : c.title_en} — EGP {c.price_egp}{" "}
-                  <span className="line-through text-[#5A6B7C]">EGP {c.old_price_egp}</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

@@ -16,8 +16,10 @@ export async function POST(request: Request) {
 
     const origin = new URL(request.url).origin;
     const supabase = await createServerSupabaseClient();
+    // Point at /auth/confirm (the canonical Supabase email-link target);
+    // Supabase appends token_hash + type to this URL.
     await supabase.auth.resetPasswordForEmail(parsed.data.email.toLowerCase().trim(), {
-      redirectTo: `${origin}/auth/callback?next=/reset-password`,
+      redirectTo: `${origin}/auth/confirm?next=/reset-password`,
     });
 
     return NextResponse.json({ ok: true });

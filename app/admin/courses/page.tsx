@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, Plus, Trash2 } from "lucide-react";
 import type { CategorySlug, ContentStatus, Course, CourseLevel, Lesson, Module } from "@/lib/types";
+import { CATEGORY_LABELS } from "@/lib/types";
 
 export default function AdminCoursesPage() {
   const [courses, setCourses] = useState<Course[]>([]);
@@ -220,7 +221,7 @@ export default function AdminCoursesPage() {
                         <span className="text-xs font-normal text-[#5A6B7C]">({course.slug})</span>
                       </p>
                       <p className="text-xs text-[#5A6B7C] capitalize font-latin">
-                        {course.category} • {course.level} • EGP {course.price_egp}
+                        {CATEGORY_LABELS[course.category]} • {course.level} • EGP {course.price_egp}
                         {course.old_price_egp ? ` (was EGP ${course.old_price_egp})` : ""} •{" "}
                         {publishedLessonCount}/{courseLessons.length} lessons published
                       </p>

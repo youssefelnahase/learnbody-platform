@@ -57,7 +57,15 @@ export default async function SectionPage({
               {t.categories[cat.slug]}
             </h1>
             <p className="text-xs sm:text-sm text-[#5A6B7C] font-latin">
-              {courses.length} {locale === "ar" ? "موضوع" : "topics"} •{" "}
+              {courses.length}{" "}
+              {courses.length === 1
+                ? locale === "ar"
+                  ? "موضوع"
+                  : "topic"
+                : locale === "ar"
+                  ? "موضوع"
+                  : "topics"}{" "}
+              •{" "}
               <Link href={`${prefix}/courses`} className="text-[#0284C7] hover:underline">
                 {t.home.browseAllCourses}
               </Link>

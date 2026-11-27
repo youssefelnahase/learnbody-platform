@@ -14,7 +14,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const locale = await getServerLocale();
-  const paths = await getLearningPaths(true);
+  const paths = await getLearningPaths(false);
   const pathItem = paths.find((p) => p.slug === slug);
   if (!pathItem) return { title: "Learning Path" };
   return {
@@ -57,7 +57,15 @@ export default async function LearningPathDetailPage({
           <h1 className="text-2xl sm:text-4xl font-extrabold">{title.text}</h1>
           <p className="text-sm sm:text-base text-[#B8C6D4] max-w-2xl">{desc.text}</p>
           <p className="text-xs text-[#C9A84C] font-bold font-latin">
-            {pathCourses.length} {locale === "ar" ? "كورس" : "courses"} • {pathItem.total_hours}h
+            {pathCourses.length}{" "}
+            {pathCourses.length === 1
+              ? locale === "ar"
+                ? "كورس"
+                : "course"
+              : locale === "ar"
+                ? "كورس"
+                : "courses"}{" "}
+            • {pathItem.total_hours}h
           </p>
         </div>
 

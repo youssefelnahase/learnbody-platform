@@ -1,18 +1,13 @@
-import { NextResponse } from "next/server";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { exchangeEmailLinkForSession } from "@/lib/supabase/email-link";
 
+/**
+ * OAuth / PKCE callback and forgot-password redirect target.
+ *
+ * Handles both link styles Supabase can send: a PKCE `code` (exchanged for
+ * a session) and a `token_hash` + `type` pair (verified via OTP). Recovery
+ * links land on /reset-password; everything else lands on `next` or
+ * /my-library. See lib/supabase/email-link.ts.
+ */
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
-  const code = searchParams.get("code");
-  const next = searchParams.get("next") || "/my-library";
-
-  if (code) {
-    const supabase = await createServerSupabaseClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      return NextResponse.redirect(`${origin}${next.startsWith("/") ? next : "/my-library"}`);
-    }
-  }
-
-  return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);
+  return exchangeEmailLinkForSession(request);
 }

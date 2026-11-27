@@ -2,17 +2,27 @@
 
 import React, { useEffect, useState } from "react";
 import type { ContentStatus, Course } from "@/lib/types";
+import { CATEGORY_LABELS } from "@/lib/types";
 
 export default function AdminProductsPage() {
   const [courses, setCourses] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = async () => {
-    const res = await fetch("/api/admin/courses");
-    if (res.ok) {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch("/api/admin/courses");
+      if (!res.ok) throw new Error(`Failed to load products (${res.status})`);
       const data = (await res.json()) as { courses?: Course[] };
       setCourses(data.courses ?? []);
+    } catch {
+      setLoadError("Could not load products. Please try again.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -56,7 +66,27 @@ export default function AdminProductsPage() {
           </p>
         </div>
 
-        <table className="w-full text-left border-collapse text-sm">
+        {loading ? (
+          <p className="text-sm text-[#5A6B7C]">Loading products...</p>
+        ) : loadError ? (
+          <div className="space-y-3">
+            <p className="rounded-xl bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              onClick={load}
+              className="lb-btn-gold h-9 px-4 text-xs cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : courses.length === 0 ? (
+          <p className="text-sm text-[#5A6B7C]">
+            No products yet — create a course first in /admin/courses.
+          </p>
+        ) : (
+          <table className="w-full text-left border-collapse text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
               <th className="py-2.5 pr-4">Product / Course</th>
@@ -76,7 +106,8 @@ export default function AdminProductsPage() {
               />
             ))}
           </tbody>
-        </table>
+          </table>
+        )}
       </div>
     </div>
   );
@@ -99,7 +130,7 @@ function ProductRow({
     <tr>
       <td className="py-3 pr-4">
         <p className="font-bold text-[#0F2640]">{course.title_en}</p>
-        <p className="text-xs text-[#5A6B7C] capitalize">{course.category}</p>
+        <p className="text-xs text-[#5A6B7C]">{CATEGORY_LABELS[course.category]}</p>
       </td>
       <td className="py-3 pr-4">
         <input

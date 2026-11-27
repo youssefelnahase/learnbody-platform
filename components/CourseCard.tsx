@@ -29,9 +29,6 @@ export function CourseCard({
   const isComingSoon = course.status === "coming_soon";
   const isInReview = course.status === "in_review";
   const isDraft = course.status === "draft";
-  const hasDiscount =
-    typeof course.old_price_egp === "number" && course.old_price_egp > course.price_egp;
-
   const badgeText =
     isInReview
       ? locale === "ar"
@@ -130,11 +127,6 @@ export function CourseCard({
           <span className="text-lg font-extrabold text-[#0F2640]">
             EGP {course.price_egp}
           </span>
-          {hasDiscount && (
-            <span className="ml-2 text-xs text-[#5A6B7C] line-through">
-              EGP {course.old_price_egp}
-            </span>
-          )}
         </div>
 
         <Link

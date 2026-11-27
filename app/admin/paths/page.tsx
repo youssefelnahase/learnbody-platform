@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink, Plus, Save, Trash2 } from "lucide-react";
 import type { CategorySlug, LearningPath } from "@/lib/types";
+import { CATEGORY_LABELS } from "@/lib/types";
 
 interface CourseOption {
   id: string;
@@ -272,7 +273,8 @@ export default function AdminPathsPage() {
                     <span className="text-xs font-normal text-[#5A6B7C]">({lp.slug})</span>
                   </p>
                   <p className="text-xs text-[#5A6B7C] font-latin">
-                    {lp.category} • {(lp.course_ids ?? []).length} courses • {lp.total_hours}h •{" "}
+                    {lp.category ? CATEGORY_LABELS[lp.category] : "All categories"} •{" "}
+                    {(lp.course_ids ?? []).length} courses • {lp.total_hours}h •{" "}
                     <span className="font-bold capitalize">{lp.status.replace("_", " ")}</span>
                   </p>
                 </div>

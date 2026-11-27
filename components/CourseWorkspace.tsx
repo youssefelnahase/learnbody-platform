@@ -67,12 +67,9 @@ export function CourseWorkspace({
       0
     ) || 60;
 
-  const hasDiscount =
-    typeof course.old_price_egp === "number" && course.old_price_egp > course.price_egp;
-  const discountPct = hasDiscount
-    ? Math.round(((course.old_price_egp! - course.price_egp) / course.old_price_egp!) * 100)
-    : 0;
-
+  // NOTE: no old-price / discount display — the "was EGP 100" price was
+  // never real, so no saving may be advertised until the owner sets a real
+  // previous price (see /pricing).
   const activeTitle = activeLesson
     ? pickLocalized(locale, activeLesson.title_en, activeLesson.title_ar).text
     : courseTitle.text;
@@ -577,15 +574,9 @@ export function CourseWorkspace({
                       <span className="text-3xl font-extrabold text-[#0F2640]">
                         EGP {course.price_egp}
                       </span>
-                      {hasDiscount && (
-                        <span className="text-base text-[#5A6B7C] line-through">
-                          EGP {course.old_price_egp}
-                        </span>
-                      )}
                     </div>
                     <p className="text-xs font-medium text-[#10B981]">
                       {t.course.oneTimePayment}
-                      {hasDiscount ? ` • ${discountPct}% ${t.course.offBadge}` : ""}
                     </p>
                   </div>
 
@@ -637,7 +628,11 @@ export function CourseWorkspace({
                       <div className="flex items-center gap-2">
                         <Check className="h-4 w-4 text-[#10B981] shrink-0" />
                         <span>
-                          {totalLessons} {t.course.includesLessons} ({formatDuration(totalDurationSec, locale)})
+                          {totalLessons}{" "}
+                          {totalLessons === 1
+                            ? t.course.includesLessonsOne
+                            : t.course.includesLessonsOther}{" "}
+                          ({formatDuration(totalDurationSec, locale)})
                         </span>
                       </div>
                     )}
@@ -645,7 +640,10 @@ export function CourseWorkspace({
                       <div className="flex items-center gap-2">
                         <Check className="h-4 w-4 text-[#10B981] shrink-0" />
                         <span>
-                          {questions.length} {t.course.includesQuiz}
+                          {questions.length}{" "}
+                          {questions.length === 1
+                            ? t.course.includesQuizOne
+                            : t.course.includesQuizOther}
                         </span>
                       </div>
                     )}
@@ -653,7 +651,10 @@ export function CourseWorkspace({
                       <div className="flex items-center gap-2">
                         <Check className="h-4 w-4 text-[#10B981] shrink-0" />
                         <span>
-                          {flashcards.length} {t.course.includesCards}
+                          {flashcards.length}{" "}
+                          {flashcards.length === 1
+                            ? t.course.includesCardsOne
+                            : t.course.includesCardsOther}
                         </span>
                       </div>
                     )}
@@ -677,7 +678,13 @@ export function CourseWorkspace({
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-[#0F2640]">{t.course.courseContent}</h2>
                 <span className="text-xs text-[#5A6B7C] font-latin">
-                  {totalLessons} {t.course.lessonsCount} • {formatDuration(totalDurationSec, locale)}
+                  {totalLessons}{" "}
+                  {totalLessons === 1
+                    ? locale === "ar"
+                      ? "درس"
+                      : "lesson"
+                    : t.course.lessonsCount}{" "}
+                  • {formatDuration(totalDurationSec, locale)}
                 </span>
               </div>
 

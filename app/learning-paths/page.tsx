@@ -54,7 +54,15 @@ export default async function LearningPathsPage() {
 
                 <div className="space-y-2 pt-2 border-t border-white/10">
                   <p className="text-xs text-[#B8C6D4] font-latin">
-                    {lp.course_ids.length} {locale === "ar" ? "كورس" : "courses"} • {lp.total_hours}h
+                    {lp.course_ids.length}{" "}
+                    {lp.course_ids.length === 1
+                      ? locale === "ar"
+                        ? "كورس"
+                        : "course"
+                      : locale === "ar"
+                        ? "كورس"
+                        : "courses"}{" "}
+                    • {lp.total_hours}h
                   </p>
                   <span className="text-xs font-bold text-[#38BDF8] inline-block">
                     {t.home.viewPath}

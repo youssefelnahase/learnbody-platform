@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BookOpen, Globe, LogOut, MoreVertical, Search, ShieldCheck, User, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useI18n } from "@/components/I18nProvider";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { AuthSessionUser } from "@/lib/auth-guards";
 
 export function Header({
@@ -22,6 +23,70 @@ export function Header({
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // The header is fed by a server prop from the root layout, but soft
+  // navigation does not re-run the layout — so after login/logout the
+  // header kept showing the stale state until a manual refresh. Keep a
+  // client-side copy and sync it from the live Supabase session instead.
+  const [currentUser, setCurrentUser] = useState<AuthSessionUser | null>(user);
+  const currentUserIdRef = useRef<string | null>(user?.id ?? null);
+
+  useEffect(() => {
+    currentUserIdRef.current = currentUser?.id ?? null;
+  }, [currentUser]);
+
+  // Follow the server prop when it changes (full refresh / router.refresh).
+  useEffect(() => {
+    setCurrentUser(user);
+  }, [user]);
+
+  // Subscribe to client-side auth changes and re-check the live session
+  // whenever the route changes (login/logout navigate). Updates the header
+  // immediately, with no page refresh, in both directions.
+  useEffect(() => {
+    const supabase = createBrowserSupabaseClient();
+    let mounted = true;
+
+    const syncFromSession = async (sessionUserId: string | null) => {
+      if (!mounted) return;
+      if (!sessionUserId) {
+        setCurrentUser((prev) => (prev ? null : prev));
+        return;
+      }
+      // Only refetch the profile (role included) when the user changed.
+      if (currentUserIdRef.current === sessionUserId) return;
+      try {
+        const res = await fetch("/api/auth/session");
+        const data = (await res.json()) as { user?: AuthSessionUser | null };
+        if (mounted) setCurrentUser(data.user ?? null);
+      } catch {
+        // Keep the previous state if the lookup fails.
+      }
+    };
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) void syncFromSession(data.session?.user?.id ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (
+        event === "SIGNED_IN" ||
+        event === "SIGNED_OUT" ||
+        event === "TOKEN_REFRESHED" ||
+        event === "USER_UPDATED"
+      ) {
+        void syncFromSession(session?.user?.id ?? null);
+        router.refresh();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [pathname, router]);
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = searchQuery.trim();
@@ -31,7 +96,12 @@ export function Header({
   };
 
   const handleLogout = async () => {
+    // Sign out on the browser client too, so the local session is gone and
+    // the auth listener fires immediately; the API call clears the cookies.
+    const supabase = createBrowserSupabaseClient();
+    await supabase.auth.signOut();
     await fetch("/api/auth/logout", { method: "POST" });
+    setCurrentUser(null);
     setMobileMenuOpen(false);
     router.refresh();
     router.push(localizeHref("/"));
@@ -116,9 +186,9 @@ export function Header({
             <span>{locale === "en" ? "EN | عربي" : "عربي | EN"}</span>
           </button>
 
-          {user ? (
+          {currentUser ? (
             <div className="hidden md:flex items-center gap-2">
-              {user.role && (
+              {currentUser.role && (
                 <Link
                   href="/admin"
                   className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#0F2640] px-3.5 text-xs font-semibold text-[#C9A84C] hover:bg-[#1B3A5C] transition"
@@ -212,7 +282,7 @@ export function Header({
             >
               {t.nav.blog}
             </a>
-            {user?.role && (
+            {currentUser?.role && (
               <Link
                 href="/admin"
                 onClick={() => setMobileMenuOpen(false)}
@@ -224,7 +294,7 @@ export function Header({
           </div>
 
           <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-            {user ? (
+            {currentUser ? (
               <>
                 <Link
                   href={localizeHref("/my-library")}

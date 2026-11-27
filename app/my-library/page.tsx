@@ -29,9 +29,12 @@ export default async function MyLibraryPage() {
   const prefix = locale === "ar" ? "/ar" : "";
   const admin = createAdminSupabaseClient();
 
+  // My Library only ever shows publicly visible courses (published +
+  // coming_soon). Drafts must never leak to any logged-in user here — not
+  // even to admins; drafts live in /admin only.
   const [courses, { data: purchases }, { data: progressRows }, { data: wishlists }] =
     await Promise.all([
-      getCoursesList({ includeAdminDrafts: Boolean(user.role) }),
+      getCoursesList(),
       admin
         .from("purchases")
         .select("course_id, lesson_id")
@@ -40,6 +43,11 @@ export default async function MyLibraryPage() {
       admin.from("lesson_progress").select("*").eq("user_id", user.id),
       admin.from("wishlists").select("course_id").eq("user_id", user.id),
     ]);
+
+  // Single source of truth for the "topics" total: the visible catalog.
+  // (Was a hardcoded 50 — the planned curriculum — which disagreed with the
+  // 49 actually visible while drafts are unpublished.)
+  const totalTopics = courses.length;
 
   const ownedCourseIds = new Set(
     (purchases ?? []).map((p) => p.course_id).filter((id): id is string => Boolean(id))
@@ -68,7 +76,7 @@ export default async function MyLibraryPage() {
         <div className="lb-card p-6 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 text-center">
           <div className="py-2">
             <p className="font-latin text-2xl font-extrabold text-[#0F2640]">
-              {completedTopics} / 50
+              {completedTopics} / {totalTopics}
             </p>
             <p className="text-xs text-[#5A6B7C] mt-1">{t.library.topicsCompleted}</p>
           </div>

@@ -159,7 +159,9 @@ export async function getLearningPaths(includeDrafts = false): Promise<LearningP
 
   return (data ?? []).map((row) => {
     const rawIds = Array.isArray(row.course_ids) ? (row.course_ids as string[]) : [];
-    const filteredIds = visibleIds.size > 0 ? rawIds.filter((id) => visibleIds.has(id)) : rawIds;
+    // Always filter by the visible catalog — drafts must never leak into a
+    // public path, even if the visible-courses lookup comes back empty.
+    const filteredIds = rawIds.filter((id) => visibleIds.has(id));
     return {
       ...(row as LearningPath),
       course_ids: filteredIds,

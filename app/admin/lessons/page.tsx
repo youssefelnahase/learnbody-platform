@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Edit3, Plus, Upload } from "lucide-react";
 import type { ContentStatus, Lesson } from "@/lib/types";
+import { effectiveStatus } from "@/lib/content-status";
 
 interface ModuleItem {
   id: string;
@@ -16,6 +17,7 @@ interface CourseItem {
   slug: string;
   title_en: string;
   category: string;
+  status: ContentStatus;
 }
 
 interface McqInput {
@@ -56,7 +58,7 @@ const emptyFlashcard = (idx: number): FlashcardInput => ({
   is_free_preview: idx === 0,
 });
 
-export default function AdminLessonsPage() {
+export function AdminLessonsContent() {
   const searchParams = useSearchParams();
   const qFilter = (searchParams.get("q") || "").toLowerCase();
   const editParam = searchParams.get("edit");
@@ -65,6 +67,7 @@ export default function AdminLessonsPage() {
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -111,6 +114,7 @@ export default function AdminLessonsPage() {
         setForm((f) => ({ ...f, module_id: data.modules![0].id }));
       }
     }
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -293,23 +297,27 @@ export default function AdminLessonsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = (await res.json()) as { error?: string };
+    const data = (await res.json()) as { error?: string; note?: string | null };
     if (!res.ok) {
       setStatusMsg(data.error || "Save failed");
       return;
     }
 
-    setStatusMsg("Lesson saved cleanly.");
+    // The API clamps a lesson to its course status when needed and explains
+    // why via `note` — surface that instead of the generic success text.
+    setStatusMsg(data.note || "Lesson saved cleanly.");
     setEditorOpen(false);
     await loadList();
   };
 
   const handleQuickStatus = async (lessonId: string, quickStatus: ContentStatus) => {
-    await fetch("/api/admin/lessons", {
+    const res = await fetch("/api/admin/lessons", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: lessonId, quickStatus }),
     });
+    const data = (await res.json().catch(() => ({}))) as { note?: string | null };
+    if (data.note) setStatusMsg(data.note);
     await loadList();
   };
 
@@ -323,6 +331,12 @@ export default function AdminLessonsPage() {
 
   const moduleCourseMap = new Map(modules.map((m) => [m.id, m.course_id]));
   const courseMap = new Map(courses.map((c) => [c.id, c]));
+
+  // Course of the lesson currently open in the editor (for the status hint).
+  const formCourseId = moduleCourseMap.get(form.module_id);
+  const formCourse = formCourseId ? courseMap.get(formCourseId) : undefined;
+  const formStatusExceedsCourse =
+    formCourse !== undefined && effectiveStatus(form.status, formCourse.status) !== form.status;
 
   return (
     <div className="space-y-6">
@@ -439,6 +453,15 @@ export default function AdminLessonsPage() {
               className="h-10 rounded-xl border border-slate-200 px-3 text-sm"
             />
           </div>
+
+          {formStatusExceedsCourse && formCourse && (
+            <p className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-medium text-amber-800">
+              Note: a lesson can&apos;t be more visible than its course (currently{" "}
+              {formCourse.status.replace("_", " ")}). It will be saved as{" "}
+              {effectiveStatus(form.status, formCourse.status).replace("_", " ")} until the
+              course is published further.
+            </p>
+          )}
 
           {/* R2 Media Uploads (Video, Subtitles EN/AR, Arabic Dub, PDF EN/AR) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl bg-[#F5F0E8] p-4">
@@ -691,38 +714,52 @@ export default function AdminLessonsPage() {
       )}
 
       {/* Lessons Table */}
-      <div className="lb-card p-6 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
-              <th className="py-2.5 pr-4">Lesson</th>
-              <th className="py-2.5 pr-4">Course</th>
-              <th className="py-2.5 pr-4">Status</th>
-              <th className="py-2.5 pr-4">Duration</th>
-              <th className="py-2.5 text-right">Workflow Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {filteredLessons.map((l) => {
-              const cId = moduleCourseMap.get(l.module_id);
-              const course = cId ? courseMap.get(cId) : undefined;
-              return (
-                <tr key={l.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 pr-4 font-bold text-[#0F2640]">{l.title_en}</td>
-                  <td className="py-3 pr-4 text-xs text-[#5A6B7C]">{course?.title_en ?? "—"}</td>
-                  <td className="py-3 pr-4">
-                    <span
-                      className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
-                        l.status === "published"
-                          ? "bg-[#10B981]/15 text-[#047857]"
-                          : l.status === "in_review"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-slate-200 text-[#5A6B7C]"
-                      }`}
-                    >
-                      {l.status.replace("_", " ")}
-                    </span>
-                  </td>
+      {loading ? (
+        <p className="text-sm text-[#5A6B7C]">Loading lessons...</p>
+      ) : (
+        <div className="lb-card p-6 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
+                <th className="py-2.5 pr-4">Lesson</th>
+                <th className="py-2.5 pr-4">Course</th>
+                <th className="py-2.5 pr-4">Status</th>
+                <th className="py-2.5 pr-4">Duration</th>
+                <th className="py-2.5 text-right">Workflow Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredLessons.map((l) => {
+                const cId = moduleCourseMap.get(l.module_id);
+                const course = cId ? courseMap.get(cId) : undefined;
+                // The course status is the source of truth: show what the
+                // public actually sees (a lesson can never be more visible
+                // than its course), and flag when it differs from the
+                // lesson's stored status.
+                const effective = course ? effectiveStatus(l.status, course.status) : l.status;
+                return (
+                  <tr key={l.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 pr-4 font-bold text-[#0F2640]">{l.title_en}</td>
+                    <td className="py-3 pr-4 text-xs text-[#5A6B7C]">{course?.title_en ?? "—"}</td>
+                    <td className="py-3 pr-4">
+                      <span
+                        className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                          effective === "published"
+                            ? "bg-[#10B981]/15 text-[#047857]"
+                            : effective === "in_review"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-slate-200 text-[#5A6B7C]"
+                        }`}
+                      >
+                        {effective.replace("_", " ")}
+                      </span>
+                      {effective !== l.status && (
+                        <p className="text-[11px] text-[#5A6B7C] mt-0.5">
+                          Stored: {l.status.replace("_", " ")} — limited by course:{" "}
+                          {course?.status.replace("_", " ")}
+                        </p>
+                      )}
+                    </td>
                   <td className="py-3 pr-4 text-xs font-latin text-[#5A6B7C]">
                     {l.video_duration_sec}s
                   </td>
@@ -735,7 +772,7 @@ export default function AdminLessonsPage() {
                       <Edit3 className="h-3.5 w-3.5" />
                       <span>Edit</span>
                     </button>
-                    {l.status !== "published" && (
+                    {effective !== "published" && (
                       <button
                         type="button"
                         onClick={() => handleQuickStatus(l.id, "published")}
@@ -745,7 +782,7 @@ export default function AdminLessonsPage() {
                         <span>Publish</span>
                       </button>
                     )}
-                    {l.status === "published" && (
+                    {effective === "published" && (
                       <button
                         type="button"
                         onClick={() => handleQuickStatus(l.id, "draft")}
@@ -759,8 +796,17 @@ export default function AdminLessonsPage() {
               );
             })}
           </tbody>
-        </table>
-      </div>
+          </table>
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function AdminLessonsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-[#5A6B7C]">Loading lessons...</p>}>
+      <AdminLessonsContent />
+    </Suspense>
   );
 }

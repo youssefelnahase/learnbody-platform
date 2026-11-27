@@ -268,7 +268,14 @@ export function HomeClient({
                 </span>
                 <span className="text-sm font-bold text-[#0F2640]">{t.categories[cat.slug]}</span>
                 <span className="text-xs text-[#5A6B7C] font-latin">
-                  {count} {locale === "ar" ? "موضوع" : "topics"}
+                  {count}{" "}
+                  {count === 1
+                    ? locale === "ar"
+                      ? "موضوع"
+                      : "topic"
+                    : locale === "ar"
+                      ? "موضوع"
+                      : "topics"}
                 </span>
               </Link>
             );
