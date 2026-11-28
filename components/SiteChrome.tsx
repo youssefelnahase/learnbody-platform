@@ -9,6 +9,7 @@ import type { AuthSessionUser } from "@/lib/auth-guards";
 
 const CHROMELESS_PREFIXES = [
   "/admin",
+  "/auth",
   "/login",
   "/register",
   "/forgot-password",
