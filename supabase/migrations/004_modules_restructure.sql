@@ -148,11 +148,24 @@ begin
 
   ------------------------------------------------------------------
   -- (f) Re-point learning paths from the old Sensation id to CNS.
+  -- NOTE: learning_paths.course_ids is a JSONB array of id strings in
+  -- the live DB (NOT a native Postgres array), so ANY()/array_replace()
+  -- fail with 42809 ("op ANY/ALL requires array on right side"). Use
+  -- jsonb operators instead. The ::jsonb cast also covers a plain json
+  -- column. The whole DO block is atomic, so a failure here rolls back
+  -- everything — it is safe to re-run this file after fixing it.
   ------------------------------------------------------------------
   if v_sensation_id is not null then
     update public.learning_paths
-       set course_ids = array_replace(course_ids, v_sensation_id, v_cns_id)
-     where v_sensation_id = any (course_ids);
+       set course_ids = (
+         select jsonb_agg(
+           case when elem = to_jsonb(v_sensation_id::text)
+                then to_jsonb(v_cns_id::text)
+                else elem end
+         )
+         from jsonb_array_elements(course_ids::jsonb) as elem
+       )
+     where (course_ids::jsonb) @> to_jsonb(v_sensation_id::text);
   end if;
 
   ------------------------------------------------------------------
@@ -334,10 +347,10 @@ end $$;
 --        join public.courses c on c.id = m.course_id
 --       where c.slug = 'cns' and l.status = 'coming_soon';
 --      -- expect: 24
---   7. Learning paths re-pointed:
---      select slug, course_ids from public.learning_paths
---       where 'cns' = any (select slug from public.courses where id = any (course_ids));
---      -- expect: any path that listed Sensation now lists the CNS module id.
+--   7. Learning paths re-pointed (course_ids is a JSONB array — use @>):
+--      select slug from public.learning_paths
+--       where (course_ids::jsonb) @> to_jsonb((select id::text from public.courses where slug = 'cns'));
+--      -- expect: the "physiology-foundations" path (which listed Sensation) appears here.
 --
 -- AFTER VERIFYING LIVE (spec §7 step 4): only then may the old
 -- "Sensation" course row be deleted — and only after confirming
