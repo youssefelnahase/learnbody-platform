@@ -40,7 +40,10 @@ export default function AdminPaymentsPage() {
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
-    const res = await fetch("/api/admin/payments");
+    // Bypass the browser HTTP cache: without no-store the re-fetch after
+    // an approve/reject can return the stale list and the reviewed card
+    // stays in Pending until the filter is changed.
+    const res = await fetch("/api/admin/payments", { cache: "no-store" });
     if (!res.ok) {
       const e = (await res.json().catch(() => ({}))) as { error?: string };
       setError(e.error || "Admin permission required");
@@ -60,10 +63,11 @@ export default function AdminPaymentsPage() {
     setBusy((b) => ({ ...b, [id]: true }));
     setError(null);
     setMsg(null);
+    const note = notes[id] ?? "";
     const res = await fetch("/api/admin/payments/review", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, action, adminNote: notes[id] ?? "" }),
+      body: JSON.stringify({ id, action, adminNote: note }),
     });
     const d = (await res.json().catch(() => ({}))) as { error?: string };
     setBusy((b) => ({ ...b, [id]: false }));
@@ -72,6 +76,23 @@ export default function AdminPaymentsPage() {
       return;
     }
     setMsg(action === "approve" ? "Payment approved — course access granted." : "Payment rejected.");
+    // Move the card out of Pending immediately: update the status in local
+    // state right away instead of waiting for the re-fetch, so the list
+    // reflects the decision at once.
+    const nowIso = new Date().toISOString();
+    setPayments((ps) =>
+      ps.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              status: action === "approve" ? "approved" : "rejected",
+              reviewed_at: nowIso,
+              admin_note: note || p.admin_note,
+            }
+          : p
+      )
+    );
+    setNotes((n) => ({ ...n, [id]: "" }));
     await load();
   };
 
