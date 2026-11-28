@@ -101,6 +101,16 @@ create index if not exists exam_attempts_created_at_idx
   on public.exam_attempts (created_at desc);
 
 -- (c) Certificates — one per module per student.
+-- NOTE: a `certificates` table ALREADY EXISTS from the v2 schema with
+-- columns (id, user_id, course_id, issued_at, certificate_url) — it has
+-- NO module_id / exam_attempt_id / student_name / r2_pdf_key. So the
+-- `create table if not exists` below is a no-op on the live DB, and the
+-- unique index on (user_id, module_id) fails with 42703 ("column
+-- module_id does not exist"). Upgrade the existing table with ADD
+-- COLUMN IF NOT EXISTS instead, and backfill module_id from the old
+-- course_id (in v3 a module IS a courses row, so they are the same id).
+-- The table is empty on the live DB (0 rows), so the backfill and the
+-- NOT NULL constraints below are safe.
 create table if not exists public.certificates (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -110,6 +120,38 @@ create table if not exists public.certificates (
   issued_at timestamptz not null default now(),
   r2_pdf_key text not null
 );
+
+alter table public.certificates
+  add column if not exists module_id uuid references public.courses(id) on delete cascade;
+alter table public.certificates
+  add column if not exists exam_attempt_id uuid references public.exam_attempts(id) on delete set null;
+alter table public.certificates
+  add column if not exists student_name text;
+alter table public.certificates
+  add column if not exists r2_pdf_key text;
+
+-- Backfill module_id from the old course_id (only if that column exists),
+-- then enforce NOT NULL on the columns the app always provides. The
+-- NOT NULLs are set only when no NULLs remain, so this is safe even if
+-- the table ever gains rows before this runs.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'certificates'
+                and column_name = 'course_id') then
+    update public.certificates set module_id = course_id
+     where module_id is null and course_id is not null;
+  end if;
+  if not exists (select 1 from public.certificates where module_id is null) then
+    alter table public.certificates alter column module_id set not null;
+  end if;
+  if not exists (select 1 from public.certificates where student_name is null) then
+    alter table public.certificates alter column student_name set not null;
+  end if;
+  if not exists (select 1 from public.certificates where r2_pdf_key is null) then
+    alter table public.certificates alter column r2_pdf_key set not null;
+  end if;
+end $$;
 
 alter table public.certificates enable row level security;
 
