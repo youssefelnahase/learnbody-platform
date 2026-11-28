@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BookOpen, Globe, LogOut, MoreVertical, Search, ShieldCheck, User, X } from "lucide-react";
@@ -21,6 +21,58 @@ export function Header({
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // The header is fed by a server prop from the root layout, but soft
+  // navigation does not re-run the layout — so after login/logout the
+  // header kept showing the stale state until a manual refresh. Keep a
+  // client-side copy and re-check the live session from the server
+  // whenever the route changes.
+  //
+  // Deliberately NO Supabase browser client here: the earlier version
+  // subscribed to onAuthStateChange and refreshed the layout from the
+  // listener, and that crashed every page that renders the header (the
+  // auth pages, which have no header, stayed fine). This version only
+  // does a plain fetch of /api/auth/session — no client, no listener,
+  // no router.refresh in the header itself — so there is nothing that
+  // can loop or crash.
+  const [currentUser, setCurrentUser] = useState<AuthSessionUser | null>(user);
+
+  // Follow the server prop when it changes (full refresh / router.refresh).
+  // Guard by identity: the server builds a fresh object on every render,
+  // so only adopt it when the user actually changed.
+  useEffect(() => {
+    setCurrentUser((prev) =>
+      prev?.id === user?.id && prev?.role === user?.role ? prev : user
+    );
+  }, [user]);
+
+  // Re-check the live session whenever the route changes. Login and
+  // logout both navigate (login redirects to /my-library, logout goes
+  // to /), so the header flips immediately, with no manual refresh.
+  useEffect(() => {
+    let mounted = true;
+    const checkSession = async () => {
+      try {
+        const res = await fetch("/api/auth/session");
+        const data = (await res.json()) as { user?: AuthSessionUser | null };
+        if (!mounted) return;
+        const next = data.user ?? null;
+        setCurrentUser((prev) =>
+          prev?.id === next?.id && prev?.role === next?.role ? prev : next
+        );
+      } catch {
+        // Keep the previous state if the lookup fails.
+      }
+    };
+    void checkSession();
+    return () => {
+      mounted = false;
+    };
+    // Re-run on navigation only. The session is also fed by the server
+    // prop above, so a failed lookup never leaves the header wrong for
+    // long — the next navigation or refresh corrects it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,9 +168,9 @@ export function Header({
             <span>{locale === "en" ? "EN | عربي" : "عربي | EN"}</span>
           </button>
 
-          {user ? (
+          {currentUser ? (
             <div className="hidden md:flex items-center gap-2">
-              {user.role && (
+              {currentUser.role && (
                 <Link
                   href="/admin"
                   className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#0F2640] px-3.5 text-xs font-semibold text-[#C9A84C] hover:bg-[#1B3A5C] transition"
@@ -212,7 +264,7 @@ export function Header({
             >
               {t.nav.blog}
             </a>
-            {user?.role && (
+            {currentUser?.role && (
               <Link
                 href="/admin"
                 onClick={() => setMobileMenuOpen(false)}
@@ -224,7 +276,7 @@ export function Header({
           </div>
 
           <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-            {user ? (
+            {currentUser ? (
               <>
                 <Link
                   href={localizeHref("/my-library")}
