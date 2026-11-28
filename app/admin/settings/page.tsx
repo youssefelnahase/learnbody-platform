@@ -7,6 +7,8 @@ export default function AdminSettingsPage() {
   const [defaultPrice, setDefaultPrice] = useState(75);
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
   const [blogUrl, setBlogUrl] = useState("https://blog.elnahas.pp.ua");
+  const [vodafoneCashNumber, setVodafoneCashNumber] = useState("01000000000");
+  const [instapayNumber, setInstapayNumber] = useState("01000000000");
   const [admins, setAdmins] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -31,6 +33,10 @@ export default function AdminSettingsPage() {
     if (map.has("default_price_egp")) setDefaultPrice(Number(map.get("default_price_egp")));
     if (map.has("payments_enabled")) setPaymentsEnabled(Boolean(map.get("payments_enabled")));
     if (typeof map.get("blog_url") === "string") setBlogUrl(String(map.get("blog_url")));
+    if (typeof map.get("vodafone_cash_number") === "string")
+      setVodafoneCashNumber(String(map.get("vodafone_cash_number")));
+    if (typeof map.get("instapay_number") === "string")
+      setInstapayNumber(String(map.get("instapay_number")));
     setAdmins(d.admins ?? []);
     setReviews(d.reviews ?? []);
     setAuditLogs(d.auditLogs ?? []);
@@ -51,6 +57,8 @@ export default function AdminSettingsPage() {
         default_price_egp: Number(defaultPrice),
         payments_enabled: paymentsEnabled,
         blog_url: blogUrl,
+        vodafone_cash_number: vodafoneCashNumber.trim(),
+        instapay_number: instapayNumber.trim(),
       }),
     });
     if (res.ok) {
@@ -146,6 +154,34 @@ export default function AdminSettingsPage() {
             </label>
           </div>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-[#5A6B7C]">
+              Vodafone Cash number (shown on checkout)
+            </label>
+            <input
+              type="text"
+              value={vodafoneCashNumber}
+              onChange={(e) => setVodafoneCashNumber(e.target.value)}
+              className="w-full h-10 rounded-xl border border-slate-200 px-3 text-sm font-latin"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-[#5A6B7C]">
+              InstaPay number (shown on checkout)
+            </label>
+            <input
+              type="text"
+              value={instapayNumber}
+              onChange={(e) => setInstapayNumber(e.target.value)}
+              className="w-full h-10 rounded-xl border border-slate-200 px-3 text-sm font-latin"
+            />
+          </div>
+        </div>
+        <p className="text-xs text-[#5A6B7C]">
+          These are the numbers buyers pay to. Replace the placeholder numbers above with your
+          real Vodafone Cash and InstaPay numbers — they appear on the checkout page.
+        </p>
         <button type="submit" className="lb-btn-gold h-10 px-5 text-xs cursor-pointer">
           Save Settings
         </button>

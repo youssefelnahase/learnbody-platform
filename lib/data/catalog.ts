@@ -39,22 +39,46 @@ export async function getPublicSettings(): Promise<{
   defaultPriceEgp: number;
   paymentsEnabled: boolean;
   blogUrl: string;
+  vodafoneCashNumber: string;
+  instapayNumber: string;
 }> {
   const supabase = await createServerSupabaseClient();
   const { data } = await supabase
     .from("site_settings")
     .select("key, value")
-    .in("key", ["default_price_egp", "payments_enabled", "blog_url"]);
+    .in("key", [
+      "default_price_egp",
+      "payments_enabled",
+      "blog_url",
+      "vodafone_cash_number",
+      "instapay_number",
+    ]);
 
   const map = new Map<string, unknown>();
   for (const row of data ?? []) {
     map.set(row.key, row.value);
   }
 
+  // PLACEHOLDER numbers — clearly fake. The owner must replace them in
+  // /admin/settings with the real Vodafone Cash / InstaPay numbers before
+  // buyers are sent here.
+  const vodafoneCashNumber =
+    typeof map.get("vodafone_cash_number") === "string" &&
+    String(map.get("vodafone_cash_number")).trim().length > 0
+      ? String(map.get("vodafone_cash_number"))
+      : "01000000000";
+  const instapayNumber =
+    typeof map.get("instapay_number") === "string" &&
+    String(map.get("instapay_number")).trim().length > 0
+      ? String(map.get("instapay_number"))
+      : "01000000000";
+
   return {
     defaultPriceEgp: Number(map.get("default_price_egp")) || 75,
     paymentsEnabled: Boolean(map.get("payments_enabled") === true),
     blogUrl: typeof map.get("blog_url") === "string" ? String(map.get("blog_url")) : "https://blog.elnahas.pp.ua",
+    vodafoneCashNumber,
+    instapayNumber,
   };
 }
 

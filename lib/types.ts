@@ -221,6 +221,35 @@ export interface AuditLog {
   created_at: string;
 }
 
+export type PaymentMethod = "vodafone_cash" | "instapay";
+export type ManualPaymentStatus = "pending" | "approved" | "rejected";
+
+/**
+ * One manual (local) payment order: a buyer pays with Vodafone Cash or
+ * InstaPay, uploads a photo of the receipt, and the owner approves or
+ * rejects it in /admin/payments. Approving creates one `purchases` row
+ * per course (status 'paid'), which is what unlocks the course.
+ */
+export interface ManualPayment {
+  id: string;
+  user_id: string;
+  course_ids: string[];
+  total_egp: number;
+  discount_code: string | null;
+  discount_egp: number;
+  payment_method: PaymentMethod;
+  sender_name: string | null;
+  sender_phone: string | null;
+  receipt_r2_key: string;
+  receipt_mime: string | null;
+  status: ManualPaymentStatus;
+  admin_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export const CATEGORIES: Array<{
   slug: CategorySlug;
   color: string;

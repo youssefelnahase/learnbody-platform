@@ -38,6 +38,14 @@ export function CourseWorkspace({
   const { course, modules, activeLesson, lessonAsset, questions, flashcards, hasAccess, reviews } =
     detail;
 
+  // Manual (local) payments: when the course is published and payments
+  // are enabled, "Enroll Now" goes to the checkout page; coming_soon
+  // courses and disabled payments keep going to the waitlist.
+  const buyHref =
+    course.status === "published" && paymentsEnabled
+      ? `/checkout?course=${encodeURIComponent(course.slug)}`
+      : `/waitlist?course=${encodeURIComponent(course.slug)}`;
+
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [wishlisted, setWishlisted] = useState(detail.isWishlisted);
   const [openModuleId, setOpenModuleId] = useState<string | null>(modules[0]?.id ?? null);
@@ -452,7 +460,7 @@ export function CourseWorkspace({
                       </div>
                     </div>
                     <Link
-                      href={localizeHref(`/waitlist?course=${encodeURIComponent(course.slug)}`)}
+                      href={localizeHref(buyHref)}
                       className="lb-btn-gold h-10 px-5 text-xs inline-flex items-center"
                     >
                       {t.course.enrollNow}
@@ -581,7 +589,7 @@ export function CourseWorkspace({
                   </div>
 
                   <Link
-                    href={localizeHref(`/waitlist?course=${encodeURIComponent(course.slug)}`)}
+                    href={localizeHref(buyHref)}
                     onClick={() =>
                       trackEvent("begin_checkout", { course_id: course.id, price: course.price_egp })
                     }

@@ -7,6 +7,8 @@ const settingsUpdateSchema = z.object({
   default_price_egp: z.number().int().min(0).optional(),
   payments_enabled: z.boolean().optional(),
   blog_url: z.string().url().optional(),
+  vodafone_cash_number: z.string().trim().min(1).max(40).optional(),
+  instapay_number: z.string().trim().min(1).max(40).optional(),
 });
 
 export async function GET() {
