@@ -9,7 +9,8 @@ import { getCurrentUser } from "@/lib/auth-guards";
 import { getCoursesList } from "@/lib/data/catalog";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { EcgLine } from "@/components/EcgLine";
-import type { LessonProgress } from "@/lib/types";
+import { CertificateDownloadButton } from "@/components/CertificateDownloadButton";
+import type { Certificate, LessonProgress } from "@/lib/types";
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getServerLocale();
@@ -32,7 +33,7 @@ export default async function MyLibraryPage() {
   // My Library only ever shows publicly visible courses (published +
   // coming_soon). Drafts must never leak to any logged-in user here — not
   // even to admins; drafts live in /admin only.
-  const [courses, { data: purchases }, { data: progressRows }, { data: wishlists }] =
+  const [courses, { data: purchases }, { data: progressRows }, { data: wishlists }, certRes] =
     await Promise.all([
       getCoursesList(),
       admin
@@ -42,7 +43,18 @@ export default async function MyLibraryPage() {
         .in("status", ["paid", "manual_grant"]),
       admin.from("lesson_progress").select("*").eq("user_id", user.id),
       admin.from("wishlists").select("course_id").eq("user_id", user.id),
+      // Migration 006 may not be applied yet — a missing table returns
+      // an error, not a throw; treat it as "no certificates yet".
+      admin
+        .from("certificates")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("issued_at", { ascending: false }),
     ]);
+
+  // v3 Phase 3 — certificates earned by passing module final exams.
+  const certificates = (certRes.error ? [] : (certRes.data ?? [])) as Certificate[];
+  const courseById = new Map(courses.map((c) => [c.id, c]));
 
   // Single source of truth for the "topics" total: the visible catalog.
   // (Was a hardcoded 50 — the planned curriculum — which disagreed with the
@@ -127,7 +139,10 @@ export default async function MyLibraryPage() {
 
                     <div className="p-5 space-y-2">
                       <h2 className="text-lg font-bold text-[#0F2640]">{title.text}</h2>
-                      <p className="text-xs text-[#5A6B7C]">{t.categories[course.category]}</p>
+                      <p className="text-xs text-[#5A6B7C] font-latin">
+                        {course.subjectCount} {t.module.subjects} • {course.lessonCount}{" "}
+                        {t.module.lessonsCount}
+                      </p>
                       <div className="h-2.5 w-full rounded-full bg-slate-200 overflow-hidden mt-2">
                         <div className="h-full bg-[#10B981]" style={{ width: `${pct}%` }} />
                       </div>
@@ -136,7 +151,7 @@ export default async function MyLibraryPage() {
 
                   <div className="px-5 pb-5">
                     <Link
-                      href={`${prefix}/courses/${course.slug}`}
+                      href={`${prefix}/modules/${course.slug}`}
                       className="lb-btn-gold w-full h-11 inline-flex items-center justify-center text-sm"
                     >
                       {t.library.continueLearning}
@@ -151,11 +166,56 @@ export default async function MyLibraryPage() {
             <h2 className="text-lg font-bold text-[#0F2640]">{t.library.emptyTitle}</h2>
             <p className="text-sm text-[#5A6B7C] max-w-md mx-auto">{t.library.emptyDesc}</p>
             <Link
-              href={`${prefix}/courses`}
+              href={`${prefix}/modules`}
               className="lb-btn-gold inline-flex h-11 px-6 items-center text-sm"
             >
               {t.library.browseCatalog}
             </Link>
+          </div>
+        )}
+
+        {/* Certificates — earned by passing a module's final exam */}
+        {certificates.length > 0 && (
+          <div className="space-y-4">
+            <h2 className="text-xl font-bold text-[#0F2640]">{t.library.certificatesTitle}</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {certificates.map((cert) => {
+                const course = courseById.get(cert.module_id);
+                const moduleTitle = course
+                  ? pickLocalized(locale, course.title_en, course.title_ar).text
+                  : cert.module_id;
+                return (
+                  <div key={cert.id} className="lb-card p-5 space-y-3 border border-[#E8D5B7]">
+                    <span className="h-10 w-10 rounded-full bg-[#0F2640] text-[#C9A84C] flex items-center justify-center text-lg font-extrabold font-latin">
+                      L
+                    </span>
+                    <div>
+                      <h3 className="text-base font-bold text-[#0F2640]">{moduleTitle}</h3>
+                      <p className="text-xs text-[#5A6B7C] mt-1">
+                        {t.library.certificateIssued.replaceAll(
+                          "{date}",
+                          new Date(cert.issued_at).toLocaleDateString(
+                            locale === "ar" ? "ar-EG" : "en-GB",
+                            { day: "numeric", month: "long", year: "numeric" }
+                          )
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <CertificateDownloadButton certificateId={cert.id} />
+                      {course && (
+                        <Link
+                          href={`${prefix}/modules/${course.slug}`}
+                          className="lb-btn-outline-navy h-10 px-4 text-xs inline-flex items-center"
+                        >
+                          {t.library.viewModule}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -167,11 +227,11 @@ export default async function MyLibraryPage() {
               {wishlistCourses.map((course) => (
                 <Link
                   key={course.id}
-                  href={`${prefix}/courses/${course.slug}`}
+                  href={`${prefix}/modules/${course.slug}`}
                   className="lb-card p-5 hover:border-[#C9A84C] border border-transparent transition"
                 >
-                  <p className="text-xs font-bold text-[#0284C7]">
-                    {t.categories[course.category]}
+                  <p className="text-xs font-bold text-[#0284C7] font-latin">
+                    {course.lessonCount} {t.module.lessonsCount}
                   </p>
                   <h3 className="text-base font-bold text-[#0F2640] mt-1">
                     {pickLocalized(locale, course.title_en, course.title_ar).text}
@@ -188,7 +248,7 @@ export default async function MyLibraryPage() {
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-[#0F2640]">{t.library.wantMore}</h2>
               <Link
-                href={`${prefix}/courses`}
+                href={`${prefix}/modules`}
                 className="rounded-full bg-[#1B3A5C] px-5 py-2 text-xs font-bold text-white hover:bg-[#0F2640]"
               >
                 {t.library.browseCatalog}
@@ -199,7 +259,7 @@ export default async function MyLibraryPage() {
               {upcomingCourses.slice(0, 3).map((course) => (
                 <Link
                   key={course.id}
-                  href={`${prefix}/courses/${course.slug}`}
+                  href={`${prefix}/modules/${course.slug}`}
                   className="lb-card overflow-hidden flex flex-col justify-between"
                 >
                   <div className="relative aspect-video bg-[#0F2640]">
@@ -212,7 +272,9 @@ export default async function MyLibraryPage() {
                     <h3 className="text-base font-bold text-[#0F2640]">
                       {pickLocalized(locale, course.title_en, course.title_ar).text}
                     </h3>
-                    <p className="text-xs text-[#5A6B7C] mt-1">{t.categories[course.category]}</p>
+                    <p className="text-xs text-[#5A6B7C] mt-1 font-latin">
+                      {course.lessonCount} {t.module.lessonsCount}
+                    </p>
                   </div>
                 </Link>
               ))}

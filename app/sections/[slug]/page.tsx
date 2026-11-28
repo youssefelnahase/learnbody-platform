@@ -66,7 +66,7 @@ export default async function SectionPage({
                   ? "موضوع"
                   : "topics"}{" "}
               •{" "}
-              <Link href={`${prefix}/courses`} className="text-[#0284C7] hover:underline">
+              <Link href={`${prefix}/modules`} className="text-[#0284C7] hover:underline">
                 {t.home.browseAllCourses}
               </Link>
             </p>

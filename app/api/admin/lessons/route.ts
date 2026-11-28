@@ -30,6 +30,8 @@ const lessonSchema = z.object({
   slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9-]+$/),
   title_en: z.string().trim().min(2).max(180),
   title_ar: z.string().trim().max(180).nullable().optional(),
+  // v3 §12 — free-access level for this lesson (migration 007).
+  access_level: z.enum(["paid", "video_only", "full"]).default("paid"),
   summary_preview_en: z.string().nullable().optional(),
   summary_preview_ar: z.string().nullable().optional(),
   video_duration_sec: z.number().int().min(1).default(60),
@@ -107,16 +109,26 @@ export async function GET(request: Request) {
       return NextResponse.json({ lesson, assets, questions: questions ?? [], flashcards: flashcards ?? [] });
     }
 
-    const [{ data: lessons }, { data: modules }, { data: courses }] = await Promise.all([
-      admin.from("lessons").select("*").order("created_at", { ascending: false }),
-      admin.from("modules").select("id, course_id, title_en"),
-      admin.from("courses").select("id, slug, title_en, category, status"),
-    ]);
+    const [{ data: lessons }, { data: modules }, { data: courses }, { data: questionRows }] =
+      await Promise.all([
+        admin.from("lessons").select("*").order("created_at", { ascending: false }),
+        admin.from("modules").select("id, course_id, title_en"),
+        admin.from("courses").select("id, slug, title_en, category, status"),
+        // v3: question-bank size per lesson (shown as a count indicator).
+        admin.from("questions").select("lesson_id"),
+      ]);
+
+    const questionCounts: Record<string, number> = {};
+    for (const row of questionRows ?? []) {
+      const lessonId = (row as { lesson_id?: string }).lesson_id;
+      if (lessonId) questionCounts[lessonId] = (questionCounts[lessonId] ?? 0) + 1;
+    }
 
     return NextResponse.json({
       lessons: lessons ?? [],
       modules: modules ?? [],
       courses: courses ?? [],
+      questionCounts,
     });
   } catch (err) {
     if (err instanceof AuthError) {
@@ -154,6 +166,7 @@ export async function POST(request: Request) {
       transcript_en: d.transcript_en ?? null,
       transcript_ar: d.transcript_ar ?? null,
       status: d.status,
+      access_level: d.access_level,
       ...(d.status === "published"
         ? { medical_reviewed_at: new Date().toISOString(), medical_reviewed_by: actor.id }
         : {}),
@@ -307,6 +320,7 @@ export async function PATCH(request: Request) {
         ...(d.r2_subtitles_ar_key !== undefined ? { r2_subtitles_ar_key: d.r2_subtitles_ar_key } : {}),
         ...(d.transcript_en !== undefined ? { transcript_en: d.transcript_en } : {}),
         ...(d.transcript_ar !== undefined ? { transcript_ar: d.transcript_ar } : {}),
+        ...(d.access_level !== undefined ? { access_level: d.access_level } : {}),
         ...(effectiveLessonStatus
           ? {
               status: effectiveLessonStatus,

@@ -77,7 +77,7 @@ export default async function HomePage() {
             )
           );
           continueItem = {
-            courseSlug: courseMatch.slug,
+            moduleSlug: courseMatch.slug,
             courseTitleEn: courseMatch.title_en,
             courseTitleAr: courseMatch.title_ar,
             category: courseMatch.category as CategorySlug,

@@ -1,4 +1,36 @@
+/**
+ * LearnBody v3.0 — MODULE / SUBJECT / LESSON mapping (2026-11-28).
+ *
+ * The public model changed, but the DATABASE TABLE NAMES DID NOT (a rename
+ * would risk the live data). The meaning of each row is repurposed:
+ *
+ *   - `courses` table row  = a MODULE  (a body system, e.g. CNS).
+ *     `courses.price_egp` is the MODULE price, set per module in admin at
+ *     publish time. One purchase of a module unlocks everything inside it.
+ *   - `modules` table row  = a SUBJECT (a material inside a module, e.g.
+ *     Physiology, Anatomy). `modules.course_id` points at the module.
+ *   - `lessons` table row  = a LESSON  (e.g. Sensation, Action Potential).
+ *     `lessons.module_id` points at the subject.
+ *   - `purchases.course_id` = the MODULE that was bought.
+ *   - `manual_payments.course_ids` = the MODULE ids in the order.
+ *
+ * Internal TypeScript type / variable names (Course, Module, course_id,
+ * getCoursesList, ...) are intentionally KEPT as-is so the existing
+ * checkout / admin / purchase code keeps working unchanged. Only
+ * user-facing WORDING changes: "Course" -> "Module" on public pages,
+ * "Module" -> "Subject" in admin and lesson navigation.
+ */
 export type Locale = "en" | "ar";
+/**
+ * v3 §12 — free-access level, settable on a lesson, its subject
+ * (`modules` row) or its module (`courses` row). 'paid' = everything
+ * behind the module purchase (the video may still be free via the
+ * legacy is_video_free flag); 'video_only' = only the video is free;
+ * 'full' = video + summary + MCQs + flashcards open to everyone.
+ * Effective access for a lesson is the MOST permissive of the three
+ * (see resolveLessonAccess in lib/access.ts).
+ */
+export type AccessLevel = "paid" | "video_only" | "full";
 export type CategorySlug = "physiology" | "anatomy" | "internal" | "cardiology" | "pharma";
 export type CourseLevel = "beginner" | "intermediate" | "advanced";
 export type ContentStatus = "draft" | "in_review" | "coming_soon" | "published";
@@ -46,6 +78,11 @@ export interface Course {
   status: ContentStatus;
   created_at: string;
   updated_at: string;
+  /** v3 Phase 3 — final-exam config (migration 006). NULL count = whole bank; pass mark defaults to 75. */
+  exam_question_count?: number | null;
+  exam_pass_pct?: number;
+  /** v3 §12 — free-access level for the whole module (migration 007). */
+  access_level?: AccessLevel;
 }
 
 export interface Module {
@@ -54,6 +91,8 @@ export interface Module {
   title_en: string;
   title_ar: string | null;
   sort_order: number;
+  /** v3 §12 — free-access level for the whole subject (migration 007). */
+  access_level?: AccessLevel;
   created_at: string;
   updated_at: string;
 }
@@ -75,6 +114,10 @@ export interface Lesson {
   transcript_en: string | null;
   transcript_ar: string | null;
   is_video_free: boolean;
+  /** v3 §12 — free-access level for this lesson (migration 007). This
+   * is the source of truth going forward; is_video_free is kept only
+   * for backwards compatibility (see the 007 backfill). */
+  access_level?: AccessLevel;
   status: ContentStatus;
   medical_reviewed_at: string | null;
   medical_reviewed_by: string | null;
@@ -164,6 +207,46 @@ export interface LessonProgress {
   updated_at: string;
 }
 
+/** v3 Phase 2 — one finished quiz attempt on a lesson's questions page. */
+export interface QuestionAttempt {
+  id: string;
+  user_id: string;
+  lesson_id: string;
+  mode: "reveal" | "exam" | "study";
+  score: number;
+  total: number;
+  answers: Array<{ question_id: string; selected_index: number; correct: boolean }>;
+  created_at: string;
+}
+
+/** v3 Phase 3 — one finished final-exam attempt on a module. */
+export interface ExamAttempt {
+  id: string;
+  user_id: string;
+  module_id: string;
+  score: number;
+  total: number;
+  passed: boolean;
+  answers: Array<{
+    question_id: string;
+    lesson_id: string;
+    selected_index: number;
+    correct: boolean;
+  }>;
+  created_at: string;
+}
+
+/** v3 Phase 3 — one certificate (one per module per student). */
+export interface Certificate {
+  id: string;
+  user_id: string;
+  module_id: string;
+  exam_attempt_id: string | null;
+  student_name: string;
+  issued_at: string;
+  r2_pdf_key: string;
+}
+
 export interface CourseReview {
   id: string;
   user_id: string;
@@ -228,7 +311,8 @@ export type ManualPaymentStatus = "pending" | "approved" | "rejected";
  * One manual (local) payment order: a buyer pays with Vodafone Cash or
  * InstaPay, uploads a photo of the receipt, and the owner approves or
  * rejects it in /admin/payments. Approving creates one `purchases` row
- * per course (status 'paid'), which is what unlocks the course.
+ * per module (v3: `course_id` now means the module id), which is what
+ * unlocks the module in My Library.
  */
 export interface ManualPayment {
   id: string;

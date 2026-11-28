@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireAdmin, logAdminAction, AuthError } from "@/lib/auth-guards";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
+const accessLevelSchema = z.enum(["paid", "video_only", "full"]);
+
 const courseSchema = z.object({
   slug: z.string().trim().min(2).max(80).regex(/^[a-z0-9-]+$/),
   title_en: z.string().trim().min(2).max(160),
@@ -17,6 +19,12 @@ const courseSchema = z.object({
   status: z.enum(["draft", "in_review", "coming_soon", "published"]).default("draft"),
   learning_outcomes_en: z.array(z.string()).default([]),
   learning_outcomes_ar: z.array(z.string()).default([]),
+  // v3 Phase 3 — final-exam config (migration 006). NULL count = the
+  // whole available bank; pass mark defaults to 75% (decided).
+  exam_question_count: z.number().int().min(1).max(200).nullable().optional(),
+  exam_pass_pct: z.number().int().min(1).max(100).default(75),
+  // v3 §12 — free-access level for the whole module (migration 007).
+  access_level: accessLevelSchema.default("paid"),
 });
 
 export async function GET() {
@@ -38,7 +46,7 @@ export async function GET() {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Failed to fetch courses" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to fetch modules" }, { status: 500 });
   }
 }
 
@@ -48,7 +56,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = courseSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid course" }, { status: 400 });
+      return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid module" }, { status: 400 });
     }
 
     const admin = createAdminSupabaseClient();
@@ -64,8 +72,8 @@ export async function POST(request: Request) {
 
     await admin.from("modules").insert({
       course_id: course.id,
-      title_en: "Module 1 — Core Lesson",
-      title_ar: "الوحدة 1 — الدرس الأساسي",
+      title_en: "Subject 1",
+      title_ar: "المادة 1",
       sort_order: 1,
     });
 
@@ -83,7 +91,7 @@ export async function POST(request: Request) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Failed to create course" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to create module" }, { status: 500 });
   }
 }
 
@@ -92,8 +100,108 @@ export async function PATCH(request: Request) {
     const actor = await requireAdmin();
     const body = (await request.json()) as Record<string, any>;
 
-    // Optional module reorder action
-    if (body?.action === "reorder_modules" && Array.isArray(body.moduleIds)) {
+    // v3: a `modules`-table row is a SUBJECT inside a module. Subjects are
+    // created / renamed / deleted from the Modules admin page.
+    if (body?.action === "create_subject") {
+      const admin = createAdminSupabaseClient();
+      const courseId = String(body.courseId || "");
+      const titleEn = String(body.title_en || "").trim();
+      if (!courseId || !titleEn) {
+        return NextResponse.json({ error: "Subject needs a module and a title" }, { status: 400 });
+      }
+      const { data: existing } = await admin
+        .from("modules")
+        .select("sort_order")
+        .eq("course_id", courseId)
+        .order("sort_order", { ascending: false })
+        .limit(1);
+      const sortOrder = ((existing?.[0]?.sort_order as number | undefined) ?? 0) + 1;
+      // v3 §12 — a subject can be created fully free / video-only free.
+      const subjectAccess = accessLevelSchema.safeParse(body.access_level);
+      const { data: subject, error } = await admin
+        .from("modules")
+        .insert({
+          course_id: courseId,
+          title_en: titleEn,
+          title_ar: String(body.title_ar || "").trim() || null,
+          sort_order: sortOrder,
+          access_level: subjectAccess.success ? subjectAccess.data : "paid",
+        })
+        .select("*")
+        .single();
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      await logAdminAction({
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: "create_subject",
+        entityType: "module",
+        entityId: subject.id,
+        details: { courseId, title_en: titleEn },
+      });
+      return NextResponse.json({ subject });
+    }
+
+    if (body?.action === "update_subject") {
+      const admin = createAdminSupabaseClient();
+      const id = String(body.id || "");
+      const patch: Record<string, unknown> = {};
+      if (typeof body.title_en === "string" && body.title_en.trim()) {
+        patch.title_en = body.title_en.trim();
+      }
+      if (body.title_ar !== undefined) {
+        patch.title_ar = String(body.title_ar || "").trim() || null;
+      }
+      // v3 §12 — renaming a subject can also change its free-access level.
+      if (body.access_level !== undefined) {
+        const parsedAccess = accessLevelSchema.safeParse(body.access_level);
+        if (!parsedAccess.success) {
+          return NextResponse.json({ error: "Invalid access_level" }, { status: 400 });
+        }
+        patch.access_level = parsedAccess.data;
+      }
+      if (!id || Object.keys(patch).length === 0) {
+        return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+      }
+      const { data: subject, error } = await admin
+        .from("modules")
+        .update(patch)
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      await logAdminAction({
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: "update_subject",
+        entityType: "module",
+        entityId: id,
+        details: patch,
+      });
+      return NextResponse.json({ subject });
+    }
+
+    if (body?.action === "delete_subject") {
+      const admin = createAdminSupabaseClient();
+      const id = String(body.id || "");
+      if (!id) return NextResponse.json({ error: "Missing subject id" }, { status: 400 });
+      const { error } = await admin.from("modules").delete().eq("id", id);
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      await logAdminAction({
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: "delete_subject",
+        entityType: "module",
+        entityId: id,
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    // Optional subject reorder action (formerly "reorder_modules" — same
+    // rows, v3 name; the old action name is still accepted).
+    if (
+      (body?.action === "reorder_subjects" || body?.action === "reorder_modules") &&
+      Array.isArray(body.moduleIds)
+    ) {
       const admin = createAdminSupabaseClient();
       for (let i = 0; i < body.moduleIds.length; i++) {
         await admin.from("modules").update({ sort_order: i + 1 }).eq("id", body.moduleIds[i]);
@@ -124,7 +232,7 @@ export async function PATCH(request: Request) {
     }
 
     const id = String(body?.id || "");
-    if (!id) return NextResponse.json({ error: "Missing course id" }, { status: 400 });
+    if (!id) return NextResponse.json({ error: "Missing module id" }, { status: 400 });
 
     const partial = courseSchema.partial().safeParse(body);
     if (!partial.success) {
@@ -155,7 +263,7 @@ export async function PATCH(request: Request) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Failed to update course" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to update module" }, { status: 500 });
   }
 }
 
@@ -183,6 +291,6 @@ export async function DELETE(request: Request) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Failed to delete course" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to delete module" }, { status: 500 });
   }
 }

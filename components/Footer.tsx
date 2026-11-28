@@ -23,7 +23,7 @@ export function Footer({ blogUrl }: { blogUrl: string }) {
             <h3 className="text-sm font-bold text-white mb-3">{t.footer.product}</h3>
             <ul className="space-y-2 text-xs">
               <li>
-                <Link href={localizeHref("/courses")} className="hover:text-[#C9A84C] transition">
+                <Link href={localizeHref("/modules")} className="hover:text-[#C9A84C] transition">
                   {t.footer.courses}
                 </Link>
               </li>
@@ -75,7 +75,7 @@ export function Footer({ blogUrl }: { blogUrl: string }) {
                 </Link>
               </li>
               <li>
-                <Link href={localizeHref("/courses")} className="hover:text-[#C9A84C] transition">
+                <Link href={localizeHref("/modules")} className="hover:text-[#C9A84C] transition">
                   {t.footer.freeLessons}
                 </Link>
               </li>

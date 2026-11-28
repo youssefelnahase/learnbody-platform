@@ -43,14 +43,14 @@ export async function middleware(request: NextRequest) {
     );
   }
 
-  // Legacy V1 product links -> redirect cleanly to v2 course path
+  // Legacy V1 product links -> redirect cleanly to the v3 module path
   if (pathname.startsWith("/product/")) {
-    return buildRedirectResponse(request, `/courses/${pathname.replace(/^\/product\//, "")}`);
+    return buildRedirectResponse(request, `/modules/${pathname.replace(/^\/product\//, "")}`);
   }
   if (pathname.startsWith("/ar/product/")) {
     return buildRedirectResponse(
       request,
-      `/ar/courses/${pathname.replace(/^\/ar\/product\//, "")}`,
+      `/ar/modules/${pathname.replace(/^\/ar\/product\//, "")}`,
       "ar"
     );
   }

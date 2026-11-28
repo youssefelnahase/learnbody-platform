@@ -5,7 +5,8 @@ import type { Course, Discount } from "@/lib/types";
  * Shared manual-payment helpers, used by both the public checkout API
  * routes (coupon validation, order submit) and the admin review route.
  * All money is computed server-side from the courses table — client
- * totals are never trusted.
+ * totals are never trusted. v3: a "course" row IS a module, so the
+ * bought item is a module and approving unlocks the whole module.
  */
 
 export interface CouponCheck {
@@ -58,8 +59,8 @@ export interface OrderComputation {
 }
 
 /**
- * Load the requested courses (published only) and compute the order
- * amounts. Throws an Error with a user-facing message when a course is
+ * Load the requested modules (published only) and compute the order
+ * amounts. Throws an Error with a user-facing message when a module is
  * unknown, not published, or the coupon is invalid.
  */
 export async function computeOrder(
@@ -69,7 +70,7 @@ export async function computeOrder(
 ): Promise<OrderComputation> {
   const uniqueIds = [...new Set(courseIds.filter(Boolean))];
   if (uniqueIds.length === 0) {
-    throw new Error("Choose at least one course to buy.");
+    throw new Error("Choose at least one module to buy.");
   }
 
   const { data } = await admin
@@ -80,7 +81,7 @@ export async function computeOrder(
   const courses = (data ?? []) as Course[];
 
   if (courses.length !== uniqueIds.length) {
-    throw new Error("One of the selected courses is not available for purchase.");
+    throw new Error("One of the selected modules is not available for purchase.");
   }
 
   const subtotalEgp = courses.reduce((sum, c) => sum + (c.price_egp || 0), 0);

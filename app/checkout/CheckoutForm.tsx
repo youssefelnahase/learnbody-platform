@@ -12,6 +12,9 @@ interface CheckoutCourse {
   title_en: string;
   title_ar: string | null;
   price_egp: number;
+  /** v3: how many subjects / lessons the bought module contains. */
+  subjectCount?: number;
+  lessonCount?: number;
 }
 
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
@@ -191,7 +194,7 @@ export function CheckoutForm({
             {co.viewLibrary}
           </Link>
           <Link
-            href={localizeHref("/courses")}
+            href={localizeHref("/modules")}
             className="lb-btn-outline-navy h-11 px-6 text-sm inline-flex items-center justify-center"
           >
             {co.backToCourses}
@@ -230,7 +233,15 @@ export function CheckoutForm({
           <div className="divide-y divide-slate-100">
             {courses.map((c) => (
               <div key={c.id} className="py-2.5 flex items-center justify-between gap-4 text-sm">
-                <span className="font-semibold text-[#0F2640]">{titleOf(c)}</span>
+                <span className="font-semibold text-[#0F2640]">
+                  {titleOf(c)}
+                  {typeof c.subjectCount === "number" && typeof c.lessonCount === "number" && (
+                    <span className="block text-xs font-normal text-[#5A6B7C] mt-0.5">
+                      {c.subjectCount} {t.module.subjects} • {c.lessonCount}{" "}
+                      {t.module.lessonsCount}
+                    </span>
+                  )}
+                </span>
                 <span className="font-bold font-latin text-[#0F2640]">EGP {c.price_egp}</span>
               </div>
             ))}
@@ -385,6 +396,16 @@ export function CheckoutForm({
             {co.amountToPay}: <span className="font-latin">EGP {total}</span>
           </p>
         </div>
+
+        <p className="rounded-xl border border-[#E5DCC8] bg-[#F5F0E8] px-4 py-3 text-xs leading-relaxed text-[#5A6B7C]">
+          {co.noRefundNotice}{" "}
+          <Link
+            href={localizeHref("/refund-policy")}
+            className="font-bold text-[#1B3A5C] underline underline-offset-2 hover:text-[#C9A84C]"
+          >
+            {co.refundPolicyLink}
+          </Link>
+        </p>
 
         <button
           type="submit"

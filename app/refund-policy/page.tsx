@@ -15,8 +15,8 @@ export default function RefundPolicyPage() {
     <StaticPageShell
       titleEn="Refund Policy"
       titleAr="سياسة الاسترجاع"
-      subtitleEn="Fair, transparent policy once online checkout launches."
-      subtitleAr="سياسة واضحة وعادلة عند تفعيل بوابة الدفع الإلكتروني."
+      subtitleEn="All sales are final once your module is activated."
+      subtitleAr="جميع المبيعات نهائية بمجرد تفعيل الموديول."
       sections={[
         {
           headingEn: "Free Preview Before Purchase",
@@ -27,12 +27,20 @@ export default function RefundPolicyPage() {
             "يتيح كل موضوع مشاهدة الفيديو كاملاً مجاناً مع سؤال تجريبي وبطاقة فلاش للمعاينة قبل الشراء لتتأكد من جودة المحتوى.",
         },
         {
-          headingEn: "Refund Requests",
-          headingAr: "طلبات الاسترجاع",
+          headingEn: "No Refunds After Activation",
+          headingAr: "لا استرجاع بعد التفعيل",
           bodyEn:
-            "Once payments launch, if you encounter a technical issue preventing access to an unlocked study pack or duplicate charge, contact support@elnahas.pp.ua within 7 days of purchase for resolution or refund.",
+            "All sales are final. Once your payment is received and your module is activated, the purchase cannot be refunded or exchanged — including if you have not finished the module.",
           bodyAr:
-            "عند تفعيل الدفع، إذا واجهتك مشكلة تقنية تمنع الوصول لحزمة اشتريتها أو حدث خصم مكرر، تواصل مع support@elnahas.pp.ua خلال 7 أيام لحل المشكلة أو رد المبلغ.",
+            "جميع المبيعات نهائية. بمجرد استلام الدفع وتفعيل الموديول، لا يمكن استرجاع المبلغ أو استبداله — حتى لو لم تكمل الموديول.",
+        },
+        {
+          headingEn: "Exceptions: Duplicate Charge or Technical Fault",
+          headingAr: "الاستثناءات: خصم مكرر أو عطل تقني",
+          bodyEn:
+            "If a payment was charged twice by mistake, or a technical fault prevents access to a module you paid for, contact support@elnahas.pp.ua within 7 days and we will fix the access or refund the duplicate charge.",
+          bodyAr:
+            "أما إذا تم خصم المبلغ مرتين بالخطأ، أو منعك عطل تقني من الوصول لموديول دفعت ثمنه، راسلنا على support@elnahas.pp.ua خلال 7 أيام وسنصلح الوصول أو نعيد المبلغ المخصوم بالخطأ.",
         },
       ]}
     />

@@ -3,13 +3,16 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Edit3, Plus, Upload } from "lucide-react";
-import type { ContentStatus, Lesson } from "@/lib/types";
+import type { AccessLevel, ContentStatus, Lesson } from "@/lib/types";
 import { effectiveStatus } from "@/lib/content-status";
+import { resolveFreeSource, resolveLessonAccess } from "@/lib/access";
+import { useI18n } from "@/components/I18nProvider";
 
 interface ModuleItem {
   id: string;
   course_id: string;
   title_en: string;
+  access_level?: AccessLevel;
 }
 
 interface CourseItem {
@@ -18,6 +21,7 @@ interface CourseItem {
   title_en: string;
   category: string;
   status: ContentStatus;
+  access_level?: AccessLevel;
 }
 
 interface McqInput {
@@ -59,6 +63,7 @@ const emptyFlashcard = (idx: number): FlashcardInput => ({
 });
 
 export function AdminLessonsContent() {
+  const { t } = useI18n();
   const searchParams = useSearchParams();
   const qFilter = (searchParams.get("q") || "").toLowerCase();
   const editParam = searchParams.get("edit");
@@ -67,6 +72,8 @@ export function AdminLessonsContent() {
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [courses, setCourses] = useState<CourseItem[]>([]);
+  // v3: how many questions each lesson's bank has (target: 10-20 per lesson).
+  const [questionCounts, setQuestionCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -81,6 +88,8 @@ export function AdminLessonsContent() {
     title_ar: "",
     video_duration_sec: 97,
     status: "draft" as ContentStatus,
+    // v3 §12 — free-access level for this lesson.
+    access_level: "paid" as AccessLevel,
     r2_video_key: "",
     r2_audio_dub_ar_key: "",
     r2_subtitles_en_key: "",
@@ -94,10 +103,14 @@ export function AdminLessonsContent() {
     transcript_en: "",
     transcript_ar: "",
   });
-  const [mcqs, setMcqs] = useState<McqInput[]>(() => Array.from({ length: 5 }, (_, i) => emptyMcq(i)));
+  const [mcqs, setMcqs] = useState<McqInput[]>(() => [emptyMcq(0)]);
   const [cards, setCards] = useState<FlashcardInput[]>(() =>
     Array.from({ length: 6 }, (_, i) => emptyFlashcard(i))
   );
+  // v3 Phase 2 — bulk-add textarea (pasted bank parsed server-side).
+  const [bulkText, setBulkText] = useState("");
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const loadList = async () => {
     const res = await fetch("/api/admin/lessons");
@@ -106,10 +119,12 @@ export function AdminLessonsContent() {
         lessons?: Lesson[];
         modules?: ModuleItem[];
         courses?: CourseItem[];
+        questionCounts?: Record<string, number>;
       };
       setLessons(data.lessons ?? []);
       setModules(data.modules ?? []);
       setCourses(data.courses ?? []);
+      setQuestionCounts(data.questionCounts ?? {});
       if (!form.module_id && data.modules?.[0]?.id) {
         setForm((f) => ({ ...f, module_id: data.modules![0].id }));
       }
@@ -132,6 +147,7 @@ export function AdminLessonsContent() {
         title_ar: "",
         video_duration_sec: 60,
         status: "draft",
+        access_level: "paid",
         r2_video_key: "",
         r2_audio_dub_ar_key: "",
         r2_subtitles_en_key: "",
@@ -145,8 +161,10 @@ export function AdminLessonsContent() {
         transcript_en: "",
         transcript_ar: "",
       });
-      setMcqs(Array.from({ length: 5 }, (_, i) => emptyMcq(i)));
+      setMcqs([emptyMcq(0)]);
       setCards(Array.from({ length: 6 }, (_, i) => emptyFlashcard(i)));
+      setBulkText("");
+      setBulkMsg(null);
       setEditorOpen(true);
       return;
     }
@@ -169,6 +187,9 @@ export function AdminLessonsContent() {
         title_ar: l.title_ar ?? "",
         video_duration_sec: l.video_duration_sec ?? 60,
         status: l.status,
+        access_level:
+          (l.access_level as AccessLevel | undefined) ??
+          (l.is_video_free ? "video_only" : "paid"),
         r2_video_key: l.r2_video_key ?? "",
         r2_audio_dub_ar_key: l.r2_audio_dub_ar_key ?? "",
         r2_subtitles_en_key: l.r2_subtitles_en_key ?? "",
@@ -193,7 +214,9 @@ export function AdminLessonsContent() {
         explanation_ar: q.explanation_ar ?? "",
         is_free_preview: Boolean(q.is_free_preview ?? i === 0),
       }));
-      while (loadedQs.length < 5) loadedQs.push(emptyMcq(loadedQs.length));
+      // No 5-question limit (v3 Phase 2): load exactly what the bank
+      // has — an empty bank starts with one blank row.
+      if (loadedQs.length === 0) loadedQs.push(emptyMcq(0));
       setMcqs(loadedQs);
 
       const loadedCards = (data.flashcards ?? []).map((c: any, i: number) => ({
@@ -270,6 +293,7 @@ export function AdminLessonsContent() {
       title_ar: form.title_ar || null,
       video_duration_sec: Number(form.video_duration_sec) || 60,
       status: form.status,
+      access_level: form.access_level,
       r2_video_key: form.r2_video_key || null,
       r2_audio_dub_ar_key: form.r2_audio_dub_ar_key || null,
       r2_subtitles_en_key: form.r2_subtitles_en_key || null,
@@ -303,11 +327,51 @@ export function AdminLessonsContent() {
       return;
     }
 
-    // The API clamps a lesson to its course status when needed and explains
+    // The API clamps a lesson to its module status when needed and explains
     // why via `note` — surface that instead of the generic success text.
     setStatusMsg(data.note || "Lesson saved cleanly.");
     setEditorOpen(false);
     await loadList();
+  };
+
+  const handleBulkAdd = async () => {
+    if (!editingId) {
+      setBulkMsg("Save the lesson first, then bulk-add questions to it.");
+      return;
+    }
+    if (!bulkText.trim()) {
+      setBulkMsg("Paste at least one question first.");
+      return;
+    }
+    setBulkBusy(true);
+    setBulkMsg(null);
+    const res = await fetch("/api/admin/lessons/questions/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lessonId: editingId, text: bulkText }),
+    });
+    const data = (await res.json()) as {
+      inserted?: number;
+      error?: string;
+      errors?: Array<{ block: number; message: string }>;
+    };
+    setBulkBusy(false);
+    if (!res.ok) {
+      const detail = (data.errors ?? [])
+        .map((e) => `Block ${e.block}: ${e.message}`)
+        .join(" ");
+      setBulkMsg(`${data.error ?? "Bulk add failed."} ${detail}`.trim());
+      return;
+    }
+    const skipped =
+      (data.errors ?? []).length > 0
+        ? ` Skipped ${(data.errors ?? []).length} block(s): ${(data.errors ?? [])
+            .map((e) => `Block ${e.block}: ${e.message}`)
+            .join(" ")}`
+        : "";
+    setBulkMsg(`Added ${data.inserted ?? 0} question(s).${skipped}`);
+    setBulkText("");
+    await openEditor(editingId);
   };
 
   const handleQuickStatus = async (lessonId: string, quickStatus: ContentStatus) => {
@@ -337,6 +401,14 @@ export function AdminLessonsContent() {
   const formCourse = formCourseId ? courseMap.get(formCourseId) : undefined;
   const formStatusExceedsCourse =
     formCourse !== undefined && effectiveStatus(form.status, formCourse.status) !== form.status;
+  // v3 §12 — where this lesson's effective free level comes from, so
+  // the admin sees when a 'paid' lesson is free via its subject/module.
+  const formSubject = modules.find((m) => m.id === form.module_id);
+  const formFreeSource = resolveFreeSource(
+    { access_level: form.access_level, is_video_free: false },
+    formSubject ?? null,
+    formCourse ?? null
+  );
 
   return (
     <div className="space-y-6">
@@ -401,7 +473,7 @@ export function AdminLessonsContent() {
                 const c = courseMap.get(m.course_id);
                 return (
                   <option key={m.id} value={m.id}>
-                    {c?.title_en ?? "Course"} — {m.title_en}
+                    {c?.title_en ?? "Module"} — {m.title_en}
                   </option>
                 );
               })}
@@ -426,6 +498,20 @@ export function AdminLessonsContent() {
               <option value="published">Published (live)</option>
               <option value="coming_soon">Coming Soon</option>
             </select>
+
+            {/* v3 §12 — free access for this lesson. */}
+            <label className="flex flex-col gap-1 text-xs font-bold text-[#0F2640]">
+              <span>{t.access.label}</span>
+              <select
+                value={form.access_level}
+                onChange={(e) => setForm({ ...form, access_level: e.target.value as AccessLevel })}
+                className="h-10 rounded-xl border border-slate-200 px-3 text-sm font-normal"
+              >
+                <option value="paid">{t.access.paid}</option>
+                <option value="video_only">{t.access.videoOnly}</option>
+                <option value="full">{t.access.fullyFree}</option>
+              </select>
+            </label>
 
             <input
               type="text"
@@ -456,10 +542,23 @@ export function AdminLessonsContent() {
 
           {formStatusExceedsCourse && formCourse && (
             <p className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-medium text-amber-800">
-              Note: a lesson can&apos;t be more visible than its course (currently{" "}
+              Note: a lesson can&apos;t be more visible than its module (currently{" "}
               {formCourse.status.replace("_", " ")}). It will be saved as{" "}
               {effectiveStatus(form.status, formCourse.status).replace("_", " ")} until the
-              course is published further.
+              module is published further.
+            </p>
+          )}
+
+          {/* v3 §12 — inheritance note: this lesson is 'paid' itself but
+              is free because its subject or module is free. */}
+          {form.access_level === "paid" && formFreeSource.source === "subject" && (
+            <p className="rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 px-4 py-2.5 text-xs font-medium text-[#047857]">
+              {t.access.freeViaSubject.replace("{name}", formFreeSource.titleEn ?? "")}
+            </p>
+          )}
+          {form.access_level === "paid" && formFreeSource.source === "module" && (
+            <p className="rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 px-4 py-2.5 text-xs font-medium text-[#047857]">
+              {t.access.freeViaModule.replace("{name}", formFreeSource.titleEn ?? "")}
             </p>
           )}
 
@@ -531,25 +630,48 @@ export function AdminLessonsContent() {
             </div>
           </div>
 
-          {/* 5 MCQs Editor */}
+          {/* MCQs Editor — v3 question bank (target 10-20 per lesson, no cap) */}
           <div className="space-y-3">
-            <h3 className="text-sm font-bold text-[#0F2640]">5 Interactive MCQs</h3>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h3 className="text-sm font-bold text-[#0F2640]">Questions (MCQ bank)</h3>
+              <span className="text-xs font-semibold text-[#5A6B7C]">
+                {mcqs.filter((q) => q.question_en.trim().length > 0).length} questions
+                in this lesson — target 10–20 per lesson
+              </span>
+              <button
+                type="button"
+                onClick={() => setMcqs([...mcqs, emptyMcq(mcqs.length)])}
+                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0F2640] hover:border-[#C9A84C] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add question
+              </button>
+            </div>
             {mcqs.map((q, qIdx) => (
               <div key={qIdx} className="rounded-xl border border-slate-200 p-4 space-y-2 bg-slate-50/50">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#0F2640]">Question #{qIdx + 1}</span>
-                  <label className="inline-flex items-center gap-1.5 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={q.is_free_preview}
-                      onChange={(e) => {
-                        const next = [...mcqs];
-                        next[qIdx].is_free_preview = e.target.checked;
-                        setMcqs(next);
-                      }}
-                    />
-                    <span>Free Preview</span>
-                  </label>
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={q.is_free_preview}
+                        onChange={(e) => {
+                          const next = [...mcqs];
+                          next[qIdx].is_free_preview = e.target.checked;
+                          setMcqs(next);
+                        }}
+                      />
+                      <span>Free Preview</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setMcqs(mcqs.filter((_, i) => i !== qIdx))}
+                      className="text-xs font-bold text-red-600 hover:text-red-800 cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   <input
@@ -628,6 +750,44 @@ export function AdminLessonsContent() {
                 </div>
               </div>
             ))}
+
+            {/* Bulk add — paste a whole bank at once (parsed server-side).
+                Saving the lesson is not needed first for an existing
+                lesson, but a brand-new lesson must be saved once so it
+                has an id to attach the questions to. */}
+            <div className="rounded-xl border border-dashed border-[#C9A84C] bg-[#F5F0E8]/60 p-4 space-y-2">
+              <h4 className="text-xs font-bold text-[#0F2640]">Bulk add questions</h4>
+              <p className="text-xs leading-relaxed text-[#5A6B7C] whitespace-pre-line">
+                {`One question per block, separated by a blank line.
+First line: the question. Next 4 lines: the options — mark the correct one with a leading * (e.g. * 120 m/s), or add a line "Correct: 2" after the options. Optional last line: "Explanation: ...".
+Options are inserted exactly as pasted — nothing is shuffled. Arabic fields stay empty; fill them in with Edit afterwards.`}
+              </p>
+              <textarea
+                rows={6}
+                value={bulkText}
+                onChange={(e) => setBulkText(e.target.value)}
+                placeholder={"What is the fastest conduction speed?\n* 120 m/s\n12 m/s\n1.2 m/s\n1200 m/s\nExplanation: Myelinated fibres conduct fastest."}
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs"
+              />
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  disabled={bulkBusy || !editingId}
+                  onClick={handleBulkAdd}
+                  className="rounded-full bg-[#0F2640] px-4 py-2 text-xs font-bold text-white hover:bg-[#1B3A5C] cursor-pointer disabled:opacity-50"
+                >
+                  {bulkBusy ? "Adding…" : "Add pasted questions"}
+                </button>
+                {!editingId && (
+                  <span className="text-xs text-[#5A6B7C]">
+                    Save this new lesson first, then bulk-add to it.
+                  </span>
+                )}
+              </div>
+              {bulkMsg && (
+                <p className="text-xs font-medium text-[#0F2640]">{bulkMsg}</p>
+              )}
+            </div>
           </div>
 
           {/* 6 Flashcards Editor */}
@@ -722,7 +882,9 @@ export function AdminLessonsContent() {
             <thead>
               <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
                 <th className="py-2.5 pr-4">Lesson</th>
-                <th className="py-2.5 pr-4">Course</th>
+                <th className="py-2.5 pr-4">Module</th>
+                <th className="py-2.5 pr-4">Questions</th>
+                <th className="py-2.5 pr-4">Access</th>
                 <th className="py-2.5 pr-4">Status</th>
                 <th className="py-2.5 pr-4">Duration</th>
                 <th className="py-2.5 text-right">Workflow Actions</th>
@@ -741,6 +903,40 @@ export function AdminLessonsContent() {
                   <tr key={l.id} className="hover:bg-slate-50/70">
                     <td className="py-3 pr-4 font-bold text-[#0F2640]">{l.title_en}</td>
                     <td className="py-3 pr-4 text-xs text-[#5A6B7C]">{course?.title_en ?? "—"}</td>
+                    <td className="py-3 pr-4 text-xs font-bold text-[#0F2640] font-latin">
+                      {questionCounts[l.id] ?? 0}
+                      <span className="font-normal text-[#5A6B7C]"> / 10–20</span>
+                    </td>
+                    {/* v3 §12 — effective free access (lesson / subject /
+                        module, most permissive wins). */}
+                    <td className="py-3 pr-4">
+                      {(() => {
+                        const subj = modules.find((m) => m.id === l.module_id);
+                        const effective = resolveLessonAccess(
+                          l,
+                          subj ?? null,
+                          course ?? null,
+                          false
+                        );
+                        return (
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                              effective.isFullyFree
+                                ? "bg-[#10B981]/15 text-[#047857]"
+                                : effective.isVideoOnlyFree
+                                  ? "bg-[#38BDF8]/15 text-[#0369A1]"
+                                  : "bg-slate-200 text-[#5A6B7C]"
+                            }`}
+                          >
+                            {effective.isFullyFree
+                              ? t.access.freeBadge
+                              : effective.isVideoOnlyFree
+                                ? t.access.videoOnlyBadge
+                                : t.access.paid}
+                          </span>
+                        );
+                      })()}
+                    </td>
                     <td className="py-3 pr-4">
                       <span
                         className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
@@ -755,7 +951,7 @@ export function AdminLessonsContent() {
                       </span>
                       {effective !== l.status && (
                         <p className="text-[11px] text-[#5A6B7C] mt-0.5">
-                          Stored: {l.status.replace("_", " ")} — limited by course:{" "}
+                          Stored: {l.status.replace("_", " ")} — limited by module:{" "}
                           {course?.status.replace("_", " ")}
                         </p>
                       )}

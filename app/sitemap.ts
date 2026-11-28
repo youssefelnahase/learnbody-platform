@@ -6,7 +6,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { siteUrl } = getPublicConfig();
   const staticPaths = [
     "",
-    "/courses",
+    "/modules",
     "/learning-paths",
     "/pricing",
     "/about",
@@ -27,8 +27,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const [courses, paths] = await Promise.all([getCoursesList(), getLearningPaths()]);
     for (const c of courses) {
-      entries.push({ url: `${siteUrl}/courses/${c.slug}`, lastModified: new Date(c.updated_at) });
-      entries.push({ url: `${siteUrl}/ar/courses/${c.slug}`, lastModified: new Date(c.updated_at) });
+      entries.push({ url: `${siteUrl}/modules/${c.slug}`, lastModified: new Date(c.updated_at) });
+      entries.push({ url: `${siteUrl}/ar/modules/${c.slug}`, lastModified: new Date(c.updated_at) });
     }
     for (const lp of paths) {
       entries.push({ url: `${siteUrl}/learning-paths/${lp.slug}`, lastModified: new Date() });

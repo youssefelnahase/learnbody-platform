@@ -4,10 +4,12 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Award,
   BookOpen,
   CreditCard,
   FileVideo,
   FolderOpen,
+  GraduationCap,
   LayoutDashboard,
   Map as MapIcon,
   Menu,
@@ -32,8 +34,10 @@ interface AdminNavItem {
 
 const ADMIN_NAV: AdminNavItem[] = [
   { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
-  { label: "Courses", href: "/admin/courses", icon: BookOpen },
+  { label: "Modules", href: "/admin/courses", icon: BookOpen },
   { label: "Lessons", href: "/admin/lessons", icon: FileVideo },
+  { label: "Final Exams", href: "/admin/exams", icon: GraduationCap },
+  { label: "Certificates", href: "/admin/certificates", icon: Award },
   { label: "Learning Paths", href: "/admin/paths", icon: MapIcon },
   { label: "Products", href: "/admin/products", icon: CreditCard },
   { label: "Students", href: "/admin/students", icon: Users, ownerOnly: true },

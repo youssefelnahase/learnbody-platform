@@ -83,7 +83,7 @@ export default function AdminProductsPage() {
           </div>
         ) : courses.length === 0 ? (
           <p className="text-sm text-[#5A6B7C]">
-            No products yet — create a course first in /admin/courses.
+            No products yet — create a module first in /admin/courses.
           </p>
         ) : (
           <table className="w-full text-left border-collapse text-sm">

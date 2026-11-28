@@ -9,7 +9,7 @@ import { useI18n } from "@/components/I18nProvider";
 export default function WaitlistPage() {
   const { locale, t, localizeHref } = useI18n();
   const searchParams = useSearchParams();
-  const courseSlug = searchParams.get("course") || "sensation";
+  const courseSlug = searchParams.get("module") || searchParams.get("course") || "sensation";
 
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -52,7 +52,7 @@ export default function WaitlistPage() {
             <h1 className="text-2xl font-extrabold text-[#0F2640]">{t.waitlist.successTitle}</h1>
             <p className="text-sm text-[#5A6B7C]">{t.waitlist.successDesc}</p>
             <Link
-              href={localizeHref(`/courses/${courseSlug}`)}
+              href={localizeHref(`/modules/${courseSlug}`)}
               className="lb-btn-gold inline-flex h-11 px-6 items-center text-sm"
             >
               {t.waitlist.backToCourse}

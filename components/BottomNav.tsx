@@ -17,9 +17,9 @@ export function BottomNav() {
     { label: t.nav.home, href: "/", icon: Home, active: clean === "/" },
     {
       label: t.nav.courses,
-      href: "/courses",
+      href: "/modules",
       icon: Library,
-      active: clean.startsWith("/courses") || clean.startsWith("/sections"),
+      active: clean.startsWith("/modules") || clean.startsWith("/sections"),
     },
     {
       label: t.nav.myLibrary,

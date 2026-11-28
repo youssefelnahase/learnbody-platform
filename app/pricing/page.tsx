@@ -90,7 +90,7 @@ export default async function PricingPage() {
             </div>
 
             <Link
-              href={`${prefix}/courses`}
+              href={`${prefix}/modules`}
               className="lb-btn-outline-navy h-11 w-full inline-flex items-center justify-center text-sm"
             >
               {isAr ? "تصفّح الكورسات" : "Browse courses"}

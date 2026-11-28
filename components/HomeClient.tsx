@@ -20,7 +20,7 @@ import { CATEGORIES, type CategorySlug, type CourseReview, type LearningPath } f
 import type { CourseCardData } from "@/lib/data/catalog";
 
 interface ContinueItem {
-  courseSlug: string;
+  moduleSlug: string;
   courseTitleEn: string;
   courseTitleAr: string | null;
   category: CategorySlug;
@@ -48,24 +48,19 @@ export function HomeClient({
 }) {
   const { locale, t, localizeHref } = useI18n();
   const router = useRouter();
-  const [selectedCategory, setSelectedCategory] = useState<CategorySlug | "all">("all");
   const [mobileQuery, setMobileQuery] = useState("");
 
-  const filteredCourses = useMemo(() => {
-    const list =
-      selectedCategory === "all"
-        ? courses
-        : courses.filter((c) => c.category === selectedCategory);
-    return list.slice(0, 8);
-  }, [courses, selectedCategory]);
+  // v3: the catalog lists MODULES (a module spans subjects), so there is
+  // no subject-category filter on the public catalog any more.
+  const filteredCourses = useMemo(() => courses.slice(0, 8), [courses]);
 
   const hasLiveVideo = Boolean(liveVideoSlug);
-  const heroTargetHref = localizeHref(liveVideoSlug ? `/courses/${liveVideoSlug}` : "/courses");
+  const heroTargetHref = localizeHref(liveVideoSlug ? `/modules/${liveVideoSlug}` : "/modules");
 
   const handleMobileSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = mobileQuery.trim();
-    router.push(localizeHref(q ? `/search?q=${encodeURIComponent(q)}` : "/courses"));
+    router.push(localizeHref(q ? `/search?q=${encodeURIComponent(q)}` : "/modules"));
   };
 
   return (
@@ -103,7 +98,7 @@ export function HomeClient({
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
-                href={localizeHref("/courses")}
+                href={localizeHref("/modules")}
                 className="lb-btn-gold h-12 px-7 inline-flex items-center justify-center text-sm"
               >
                 {t.home.browseCourses}
@@ -143,7 +138,7 @@ export function HomeClient({
                 className="block relative aspect-[16/10] rounded-[20px] bg-[#0F2640] shadow-[0_14px_34px_rgba(15,38,64,0.22)] overflow-hidden group"
               >
                 <span className="absolute top-4 left-4 rounded-full bg-[#C9A84C] px-3 py-1 text-[11px] font-bold text-[#0F2640] font-latin">
-                  {hasLiveVideo ? t.home.introBadge : `${courses.length} ${t.home.stats.topicsLabel}`}
+                  {hasLiveVideo ? t.home.introBadge : `${courses.length} ${t.home.stats.modulesLabel}`}
                 </span>
                 <EcgLine className="absolute bottom-4 inset-x-0 w-full h-16" opacity={0.55} />
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
@@ -173,7 +168,7 @@ export function HomeClient({
             <p className="font-latin text-2xl sm:text-3xl font-extrabold text-[#C9A84C]">
               {courses.length}
             </p>
-            <p className="text-xs text-[#B8C6D4] mt-0.5">{t.home.stats.topicsLabel}</p>
+            <p className="text-xs text-[#B8C6D4] mt-0.5">{t.home.stats.modulesLabel}</p>
           </div>
           <div className="py-2 px-3">
             <p className="font-latin text-2xl sm:text-3xl font-extrabold text-[#C9A84C]">
@@ -237,7 +232,7 @@ export function HomeClient({
             </div>
 
             <Link
-              href={localizeHref(`/courses/${continueItem.courseSlug}`)}
+              href={localizeHref(`/modules/${continueItem.moduleSlug}`)}
               className="lb-btn-gold h-10 px-6 inline-flex items-center justify-center text-xs shrink-0"
             >
               {t.home.resume}
@@ -290,45 +285,16 @@ export function HomeClient({
             {t.home.popularCourses}
           </h2>
           <Link
-            href={localizeHref("/courses")}
+            href={localizeHref("/modules")}
             className="text-xs sm:text-sm font-semibold text-[#0284C7] hover:underline shrink-0"
           >
             {t.home.browseAllCourses}
           </Link>
         </div>
 
-        {/* Category Filter Chips (scrollable on mobile like mockup 05) */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("all")}
-            className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-              selectedCategory === "all"
-                ? "bg-[#0F2640] text-white"
-                : "bg-white border border-slate-200 text-[#1B3A5C] hover:border-[#1B3A5C]"
-            }`}
-          >
-            {t.home.all}
-          </button>
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.slug}
-              type="button"
-              onClick={() => setSelectedCategory(cat.slug)}
-              className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                selectedCategory === cat.slug
-                  ? "bg-[#0F2640] text-white"
-                  : "bg-white border border-slate-200 text-[#1B3A5C] hover:border-[#1B3A5C]"
-              }`}
-            >
-              {t.categories[cat.slug]}
-            </button>
-          ))}
-        </div>
-
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {filteredCourses.map((course) => (
-            <CourseCard key={course.id} course={course} paymentsEnabled={paymentsEnabled} />
+            <CourseCard key={course.id} course={course} paymentsEnabled={paymentsEnabled} isLoggedIn={isLoggedIn} />
           ))}
         </div>
       </section>
@@ -376,7 +342,7 @@ export function HomeClient({
 
                   <div className="space-y-2.5">
                     <p className="text-xs text-[#B8C6D4] font-latin">
-                      {lp.course_ids.length} {locale === "ar" ? "كورس" : "courses"} •{" "}
+                      {lp.course_ids.length} {locale === "ar" ? "موديول" : "modules"} •{" "}
                       {lp.total_hours}h
                     </p>
                     <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
@@ -453,7 +419,7 @@ export function HomeClient({
             <p className="text-xs sm:text-sm text-[#B8C6D4]">{t.home.ctaSubtitle}</p>
           </div>
           <Link
-            href={localizeHref(isLoggedIn ? "/courses" : "/register")}
+            href={localizeHref(isLoggedIn ? "/modules" : "/register")}
             className="lb-btn-gold h-12 px-7 inline-flex items-center justify-center text-sm shrink-0"
           >
             {isLoggedIn ? t.home.browseCourses : t.nav.getStarted}

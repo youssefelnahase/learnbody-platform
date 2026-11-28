@@ -77,7 +77,7 @@ export function Header({
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = searchQuery.trim();
-    const target = localizeHref(q ? `/search?q=${encodeURIComponent(q)}` : "/courses");
+    const target = localizeHref(q ? `/search?q=${encodeURIComponent(q)}` : "/modules");
     setMobileMenuOpen(false);
     router.push(target);
   };
@@ -100,8 +100,8 @@ export function Header({
     { label: t.nav.home, href: "/", active: cleanPath === "/" },
     {
       label: t.nav.courses,
-      href: "/courses",
-      active: cleanPath.startsWith("/courses") || cleanPath.startsWith("/sections"),
+      href: "/modules",
+      active: cleanPath.startsWith("/modules") || cleanPath.startsWith("/sections"),
     },
     {
       label: t.nav.learningPaths,

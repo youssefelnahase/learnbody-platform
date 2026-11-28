@@ -141,7 +141,7 @@ export function AccountClient({
                     </span>
                     {p.courseSlug && (
                       <Link
-                        href={localizeHref(`/courses/${p.courseSlug}`)}
+                        href={localizeHref(`/modules/${p.courseSlug}`)}
                         className="text-xs font-bold text-[#0284C7] hover:underline"
                       >
                         Open

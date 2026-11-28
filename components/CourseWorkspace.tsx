@@ -17,13 +17,12 @@ import {
 import { useI18n } from "@/components/I18nProvider";
 import { formatDuration, pickLocalized } from "@/lib/i18n";
 import { VideoPlayer } from "@/components/VideoPlayer";
-import { McqWidget } from "@/components/McqWidget";
 import { FlashcardDeck } from "@/components/FlashcardDeck";
 import { trackEvent } from "@/lib/analytics";
 import type { CourseDetailData } from "@/lib/data/catalog";
 import type { AuthSessionUser } from "@/lib/auth-guards";
 
-type TabKey = "overview" | "notes" | "quiz" | "flashcards" | "transcript";
+type TabKey = "overview" | "notes" | "flashcards" | "transcript";
 
 export function CourseWorkspace({
   detail,
@@ -38,13 +37,24 @@ export function CourseWorkspace({
   const { course, modules, activeLesson, lessonAsset, questions, flashcards, hasAccess, reviews } =
     detail;
 
-  // Manual (local) payments: when the course is published and payments
-  // are enabled, "Enroll Now" goes to the checkout page; coming_soon
-  // courses and disabled payments keep going to the waitlist.
+  // v3 §12 — the ACTIVE lesson's paid assets are open when the lesson
+  // is fully free (itself / subject / module) OR the module is owned.
+  // `hasAccess` stays module-level (purchase/admin) for the price card
+  // and the review form; lesson assets use lessonHasAccess instead.
+  const activeAccess = detail.activeLessonAccess;
+  const lessonHasAccess = activeAccess?.paidAssetsFree ?? hasAccess;
+  const lessonAccessById = detail.lessonAccessById ?? {};
+
+  // v3: the buy button buys the whole MODULE. Manual (local) payments:
+  // when the module is published, has a price set, and payments are
+  // enabled, "Buy module" goes to the checkout page; coming_soon modules,
+  // modules with no price yet, and disabled payments keep going to the
+  // waitlist.
+  const priceIsSet = course.price_egp > 0;
   const buyHref =
-    course.status === "published" && paymentsEnabled
-      ? `/checkout?course=${encodeURIComponent(course.slug)}`
-      : `/waitlist?course=${encodeURIComponent(course.slug)}`;
+    course.status === "published" && priceIsSet && paymentsEnabled
+      ? `/checkout?module=${encodeURIComponent(course.slug)}`
+      : `/waitlist?module=${encodeURIComponent(course.slug)}`;
 
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [wishlisted, setWishlisted] = useState(detail.isWishlisted);
@@ -90,7 +100,7 @@ export function CourseWorkspace({
 
   const handleToggleWishlist = async () => {
     if (!user) {
-      window.location.href = localizeHref(`/login?next=/courses/${course.slug}`);
+      window.location.href = localizeHref(`/login?next=/modules/${course.slug}`);
       return;
     }
     const res = await fetch("/api/wishlist", {
@@ -150,7 +160,6 @@ export function CourseWorkspace({
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: "overview", label: t.course.tabs.overview },
     { key: "notes", label: t.course.tabs.notes },
-    { key: "quiz", label: t.course.tabs.quiz },
     { key: "flashcards", label: t.course.tabs.flashcards },
     { key: "transcript", label: t.course.tabs.transcript },
   ];
@@ -187,15 +196,8 @@ export function CourseWorkspace({
             {t.nav.home}
           </Link>
           <span>/</span>
-          <Link href={localizeHref("/courses")} className="hover:text-[#0F2640]">
+          <Link href={localizeHref("/modules")} className="hover:text-[#0F2640]">
             {t.nav.courses}
-          </Link>
-          <span>/</span>
-          <Link
-            href={localizeHref(`/sections/${course.category}`)}
-            className="hover:text-[#0F2640]"
-          >
-            {t.categories[course.category]}
           </Link>
           <span>/</span>
           <span className="text-[#0F2640] font-semibold truncate">{courseTitle.text}</span>
@@ -236,6 +238,30 @@ export function CourseWorkspace({
           </div>
         </div>
 
+        {/* v3 §12 — free-access badge for the active lesson. A fully-free
+            lesson shows "Free" (video + summary + MCQs + flashcards all
+            open); a video-only-free lesson shows "Video free" and its
+            paid assets stay locked with the module buy button below. */}
+        {activeLesson && activeAccess && activeAccess.level !== "paid" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ${
+                activeAccess.isFullyFree
+                  ? "bg-[#10B981]/15 text-[#047857]"
+                  : "bg-[#38BDF8]/15 text-[#0369A1]"
+              }`}
+            >
+              {activeAccess.isFullyFree ? t.access.freeBadge : t.access.videoOnlyBadge}
+            </span>
+            <span className="text-xs font-semibold text-[#5A6B7C]">
+              {activeLesson
+                ? pickLocalized(locale, activeLesson.title_en, activeLesson.title_ar).text
+                : ""}
+              {activeAccess.isFullyFree ? ` — ${t.access.freeLessonNote}` : ""}
+            </span>
+          </div>
+        )}
+
         {/* Main 2-column layout (mockup 07) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Column (8 cols): Video + Tabs */}
@@ -248,7 +274,7 @@ export function CourseWorkspace({
                 <h2 className="text-2xl font-bold">{courseTitle.text}</h2>
                 <p className="text-sm text-[#B8C6D4] max-w-lg mx-auto">{t.course.comingSoonDesc}</p>
                 <Link
-                  href={localizeHref(`/waitlist?course=${encodeURIComponent(course.slug)}`)}
+                  href={localizeHref(`/waitlist?module=${encodeURIComponent(course.slug)}`)}
                   className="lb-btn-gold inline-flex h-11 items-center px-6 text-sm"
                 >
                   {t.course.notifyMe}
@@ -407,7 +433,7 @@ export function CourseWorkspace({
               <div className="space-y-5">
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <h2 className="text-xl font-bold text-[#0F2640]">{t.course.summaryTitle}</h2>
-                  {hasAccess && (
+                  {lessonHasAccess && (
                     <button
                       type="button"
                       disabled={downloadingPdf}
@@ -428,7 +454,7 @@ export function CourseWorkspace({
                   </p>
                 )}
 
-                {hasAccess && summaryPoints && summaryPoints.length > 0 ? (
+                {lessonHasAccess && summaryPoints && summaryPoints.length > 0 ? (
                   <div className="lb-card border border-slate-100 p-6 space-y-3">
                     {summaryPoints.map((pt, idx) => (
                       <div key={idx} className="flex items-start gap-3 text-sm sm:text-base text-[#1E293B]">
@@ -470,22 +496,6 @@ export function CourseWorkspace({
               </div>
             )}
 
-            {activeTab === "quiz" &&
-              (activeLesson ? (
-                <McqWidget
-                  courseId={course.id}
-                  courseSlug={course.slug}
-                  lessonId={activeLesson.id}
-                  questions={questions}
-                  hasAccess={hasAccess}
-                  isLoggedIn={Boolean(user)}
-                />
-              ) : (
-                <div className="lb-card p-6 text-sm text-[#5A6B7C]">
-                  {t.course.includesComingSoon}
-                </div>
-              ))}
-
             {activeTab === "flashcards" &&
               (activeLesson ? (
                 <FlashcardDeck
@@ -493,7 +503,7 @@ export function CourseWorkspace({
                   courseSlug={course.slug}
                   lessonId={activeLesson.id}
                   flashcards={flashcards}
-                  hasAccess={hasAccess}
+                  hasAccess={lessonHasAccess}
                   isLoggedIn={Boolean(user)}
                 />
               ) : (
@@ -523,6 +533,37 @@ export function CourseWorkspace({
                 </p>
               </div>
             )}
+
+            {/* v3 Phase 2 — Questions live on their own page now, not inline
+                here. The button takes the student to the lesson's question
+                bank (reveal / exam / study modes). */}
+            {activeLesson && (
+              <section className="rounded-[18px] border border-[#E8D5B7] bg-[#F5F0E8] p-6 space-y-3">
+                <h2 className="text-lg font-bold text-[#0F2640]">{t.questions.sectionTitle}</h2>
+                <p className="text-sm text-[#5A6B7C] leading-relaxed">
+                  {t.questions.sectionDesc}
+                </p>
+                {detail.questionCount > 0 ? (
+                  <Link
+                    href={localizeHref(
+                      `/modules/${course.slug}/questions/${encodeURIComponent(activeLesson.slug)}`
+                    )}
+                    className="lb-btn-gold h-11 px-6 text-sm inline-flex items-center"
+                  >
+                    {detail.questionCount === 1
+                      ? t.questions.practiceButtonOne
+                      : t.questions.practiceButton.replace("{n}", String(detail.questionCount))}
+                  </Link>
+                ) : (
+                  <p className="text-sm text-[#5A6B7C]">{t.questions.noQuestions}</p>
+                )}
+                {!lessonHasAccess && detail.questionCount > 0 && (
+                  <p className="text-xs font-medium text-[#A8892E]">
+                    {t.questions.freePreviewNote}
+                  </p>
+                )}
+              </section>
+            )}
           </div>
 
           {/* Right Column (4 cols): Price Card + Course Content Curriculum */}
@@ -541,7 +582,8 @@ export function CourseWorkspace({
                       <div className="flex justify-between">
                         <span>{t.course.progressLabel}</span>
                         <span className="font-bold text-[#0F2640] font-latin">
-                          {activeProgress.questions_correct}/5 MCQ • {activeProgress.flashcards_known}/6 Cards
+                          {activeProgress.questions_correct}/{detail.questionCount} MCQ •{" "}
+                          {activeProgress.flashcards_known}/{flashcards.length} Cards
                         </span>
                       </div>
                       <div className="h-2.5 w-full rounded-full bg-slate-200 overflow-hidden">
@@ -552,7 +594,7 @@ export function CourseWorkspace({
                               100,
                               Math.round(
                                 ((activeProgress.questions_answered + activeProgress.flashcards_reviewed) /
-                                  11) *
+                                  Math.max(1, detail.questionCount + flashcards.length)) *
                                   100
                               )
                             )}%`,
@@ -577,16 +619,46 @@ export function CourseWorkspace({
                 </>
               ) : (
                 <>
-                  <div className="space-y-1">
-                    <div className="flex items-baseline gap-2.5 font-latin">
-                      <span className="text-3xl font-extrabold text-[#0F2640]">
-                        EGP {course.price_egp}
-                      </span>
+                  {/* v3 §12 — this lesson is fully free: the visitor
+                      already has its summary / questions / flashcards,
+                      so say so (and offer the PDF) instead of only
+                      showing the module buy button. */}
+                  {lessonHasAccess && activeAccess?.isFullyFree && (
+                    <>
+                      <div className="rounded-xl bg-[#10B981]/12 px-4 py-3 text-sm font-bold text-[#047857] flex items-center gap-2">
+                        <Check className="h-4 w-4 shrink-0" />
+                        <span>{t.access.freeLessonNote}</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf}
+                        onClick={handleDownloadPdf}
+                        className="lb-btn-gold w-full h-12 text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>
+                          {downloadingPdf ? t.course.downloadingPdf : t.course.downloadPdf}
+                        </span>
+                      </button>
+                      {pdfMessage && (
+                        <p className="text-xs text-[#A8892E] text-center">{pdfMessage}</p>
+                      )}
+                    </>
+                  )}
+                  {priceIsSet ? (
+                    <div className="space-y-1">
+                      <div className="flex items-baseline gap-2.5 font-latin">
+                        <span className="text-3xl font-extrabold text-[#0F2640]">
+                          EGP {course.price_egp}
+                        </span>
+                      </div>
+                      <p className="text-xs font-medium text-[#10B981]">
+                        {t.course.oneTimePayment}
+                      </p>
                     </div>
-                    <p className="text-xs font-medium text-[#10B981]">
-                      {t.course.oneTimePayment}
-                    </p>
-                  </div>
+                  ) : (
+                    <p className="text-sm font-bold text-[#5A6B7C]">{t.module.noPriceYet}</p>
+                  )}
 
                   <Link
                     href={localizeHref(buyHref)}
@@ -595,10 +667,10 @@ export function CourseWorkspace({
                     }
                     className="lb-btn-gold w-full h-12 inline-flex items-center justify-center text-sm"
                   >
-                    {course.status === "coming_soon"
+                    {course.status === "coming_soon" || !priceIsSet
                       ? t.course.notifyMe
                       : paymentsEnabled
-                      ? t.course.enrollNow
+                      ? t.module.buyModule
                       : t.course.joinWaitlistCta}
                   </Link>
 
@@ -681,7 +753,7 @@ export function CourseWorkspace({
               </div>
             </div>
 
-            {/* Course Content Accordion (matching mockup 07) */}
+            {/* Module Content Accordion — v3: each "module" row here is a SUBJECT inside this module (matching mockup 07) */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-[#0F2640]">{t.course.courseContent}</h2>
@@ -723,12 +795,15 @@ export function CourseWorkspace({
                             const lTitle = pickLocalized(locale, lesson.title_en, lesson.title_ar);
                             const lp = detail.progressByLesson[lesson.id];
                             const isCurrent = activeLesson?.id === lesson.id;
+                            // v3 §12 — "Free" badge on fully-free lessons
+                            // in the module outline.
+                            const lessonAccess = lessonAccessById[lesson.id];
 
                             return (
                               <Link
                                 key={lesson.id}
                                 href={localizeHref(
-                                  `/courses/${course.slug}?lesson=${encodeURIComponent(lesson.slug)}`
+                                  `/modules/${course.slug}?lesson=${encodeURIComponent(lesson.slug)}`
                                 )}
                                 className={`flex items-center justify-between gap-3 px-4 py-3 text-xs transition ${
                                   isCurrent ? "bg-[#F5F0E8]/70 font-semibold" : "hover:bg-slate-50"
@@ -747,6 +822,11 @@ export function CourseWorkspace({
                                   <span className="truncate text-[#1E293B]">
                                     {idx + 1}. {lTitle.text}
                                   </span>
+                                  {lessonAccess?.isFullyFree && (
+                                    <span className="shrink-0 rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-bold text-[#047857]">
+                                      {t.access.freeBadge}
+                                    </span>
+                                  )}
                                 </div>
                                 <span className="text-[#5A6B7C] shrink-0 font-latin">
                                   {formatDuration(lesson.video_duration_sec || 60, locale)}
