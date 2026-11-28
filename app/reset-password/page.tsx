@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthCardShell } from "@/components/AuthCardShell";
 import { useI18n } from "@/components/I18nProvider";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 
 export default function ResetPasswordPage() {
   const { t, localizeHref } = useI18n();
@@ -20,11 +19,16 @@ export default function ResetPasswordPage() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [hasSession, setHasSession] = useState(false);
 
+  // The recovery session is established server-side by /auth/confirm
+  // from the email link. Check it with a plain fetch — this page must
+  // not create a Supabase browser client: that crashed every page that
+  // did it on mount (the header pages, and this page itself).
   useEffect(() => {
-    const supabase = createBrowserSupabaseClient();
-    supabase.auth
-      .getUser()
-      .then(({ data }) => setHasSession(Boolean(data.user)))
+    fetch("/api/auth/session")
+      .then((res) => res.json())
+      .then((data) =>
+        setHasSession(Boolean((data as { user?: unknown }).user))
+      )
       .catch(() => setHasSession(false))
       .finally(() => setCheckingSession(false));
   }, []);
@@ -42,10 +46,18 @@ export default function ResetPasswordPage() {
     }
     setLoading(true);
     try {
-      const supabase = createBrowserSupabaseClient();
-      const { error: err } = await supabase.auth.updateUser({ password });
-      if (err) {
-        setError(err.message);
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        setError(
+          data.error === "no_session"
+            ? t.auth.resetLinkInvalid
+            : (data.error ?? t.auth.resetLinkInvalid)
+        );
         return;
       }
       router.push(localizeHref("/my-library"));

@@ -83,8 +83,15 @@ export function Header({
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const res = await fetch("/api/auth/logout", { method: "POST" });
     setMobileMenuOpen(false);
+    // Flip the header immediately. Relying on router.refresh() + the
+    // route change was not enough: when logging out from the home page
+    // the push to "/" does not change the pathname, so the session
+    // re-check never re-ran and the header stayed logged-in until the
+    // next navigation. Setting the state here makes the flip instant;
+    // the prop and fetch effects below will confirm the same value.
+    if (res.ok) setCurrentUser(null);
     router.refresh();
     router.push(localizeHref("/"));
   };
