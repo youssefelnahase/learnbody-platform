@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BookOpen, Globe, LogOut, MoreVertical, Search, ShieldCheck, User, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useI18n } from "@/components/I18nProvider";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { AuthSessionUser } from "@/lib/auth-guards";
 
 export function Header({
@@ -23,83 +22,6 @@ export function Header({
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // The header is fed by a server prop from the root layout, but soft
-  // navigation does not re-run the layout — so after login/logout the
-  // header kept showing the stale state until a manual refresh. Keep a
-  // client-side copy and sync it from the live Supabase session instead.
-  const [currentUser, setCurrentUser] = useState<AuthSessionUser | null>(user);
-  const currentUserIdRef = useRef<string | null>(user?.id ?? null);
-
-  useEffect(() => {
-    currentUserIdRef.current = currentUser?.id ?? null;
-  }, [currentUser]);
-
-  // Follow the server prop when it changes (full refresh / router.refresh).
-  // Guard by identity: the server builds a fresh object on every render,
-  // so only adopt it when the user actually changed, to avoid pointless
-  // re-renders (and any feedback into the auth listener below).
-  useEffect(() => {
-    setCurrentUser((prev) =>
-      prev?.id === user?.id && prev?.role === user?.role ? prev : user
-    );
-  }, [user]);
-
-  // Subscribe ONCE to client-side auth changes and keep the header in sync
-  // from the live Supabase session. The header updates purely from client
-  // state — no router.refresh() here. Calling router.refresh() from inside
-  // the auth listener re-rendered the server layout, which re-fed the
-  // header and re-fired the listener: that feedback loop crashed every
-  // page that renders the header (the auth pages, which have no header,
-  // stayed fine). The listener alone already fires on login/logout, so
-  // the header still flips immediately, with no refresh.
-  useEffect(() => {
-    const supabase = createBrowserSupabaseClient();
-    let mounted = true;
-
-    const syncFromSession = async (sessionUserId: string | null) => {
-      if (!mounted) return;
-      if (!sessionUserId) {
-        setCurrentUser((prev) => (prev ? null : prev));
-        return;
-      }
-      // Only refetch the profile (role included) when the user changed.
-      if (currentUserIdRef.current === sessionUserId) return;
-      try {
-        const res = await fetch("/api/auth/session");
-        const data = (await res.json()) as { user?: AuthSessionUser | null };
-        if (mounted) setCurrentUser(data.user ?? null);
-      } catch {
-        // Keep the previous state if the lookup fails.
-      }
-    };
-
-    supabase.auth.getSession().then(({ data }) => {
-      if (mounted) void syncFromSession(data.session?.user?.id ?? null);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (
-        event === "SIGNED_IN" ||
-        event === "SIGNED_OUT" ||
-        event === "TOKEN_REFRESHED" ||
-        event === "USER_UPDATED"
-      ) {
-        void syncFromSession(session?.user?.id ?? null);
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-    // Subscribe once on mount. Auth changes arrive via the listener; the
-    // header must not re-subscribe (and re-create the Supabase client) on
-    // every navigation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = searchQuery.trim();
@@ -109,12 +31,7 @@ export function Header({
   };
 
   const handleLogout = async () => {
-    // Sign out on the browser client too, so the local session is gone and
-    // the auth listener fires immediately; the API call clears the cookies.
-    const supabase = createBrowserSupabaseClient();
-    await supabase.auth.signOut();
     await fetch("/api/auth/logout", { method: "POST" });
-    setCurrentUser(null);
     setMobileMenuOpen(false);
     router.refresh();
     router.push(localizeHref("/"));
@@ -199,9 +116,9 @@ export function Header({
             <span>{locale === "en" ? "EN | عربي" : "عربي | EN"}</span>
           </button>
 
-          {currentUser ? (
+          {user ? (
             <div className="hidden md:flex items-center gap-2">
-              {currentUser.role && (
+              {user.role && (
                 <Link
                   href="/admin"
                   className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#0F2640] px-3.5 text-xs font-semibold text-[#C9A84C] hover:bg-[#1B3A5C] transition"
@@ -295,7 +212,7 @@ export function Header({
             >
               {t.nav.blog}
             </a>
-            {currentUser?.role && (
+            {user?.role && (
               <Link
                 href="/admin"
                 onClick={() => setMobileMenuOpen(false)}
@@ -307,7 +224,7 @@ export function Header({
           </div>
 
           <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-            {currentUser ? (
+            {user ? (
               <>
                 <Link
                   href={localizeHref("/my-library")}
