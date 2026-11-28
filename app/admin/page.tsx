@@ -156,7 +156,7 @@ export default async function AdminDashboardPage() {
         </div>
 
         <div className="lg:col-span-5 lb-card p-6 space-y-4">
-          <h2 className="text-base font-bold text-[#0F2640]">Top courses</h2>
+          <h2 className="text-base font-bold text-[#0F2640]">Top modules</h2>
           <div className="space-y-4">
             {topCourses.map((c) => (
               <div key={c.id} className="flex items-center justify-between gap-3">
@@ -187,7 +187,7 @@ export default async function AdminDashboardPage() {
             <thead>
               <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
                 <th className="py-2.5 pr-4">Lesson</th>
-                <th className="py-2.5 pr-4">Course</th>
+                <th className="py-2.5 pr-4">Module</th>
                 <th className="py-2.5 pr-4">Status</th>
                 <th className="py-2.5 pr-4">Students</th>
                 <th className="py-2.5 pr-4">Revenue</th>

@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
-import type { AccessLevel, CategorySlug, ContentStatus, Course, CourseLevel, Lesson, Module } from "@/lib/types";
-import { CATEGORY_LABELS } from "@/lib/types";
+import { ArrowDown, ArrowUp, ExternalLink, Pencil, Plus, Trash2, Wrench } from "lucide-react";
+import type { AccessLevel, ContentStatus, Course, Lesson, Module } from "@/lib/types";
 import { useI18n } from "@/components/I18nProvider";
+import { AdminStatusBadge } from "@/components/AdminUI";
 
 /**
  * v3 Admin → Modules. A `courses` row IS a module (a body system such as
@@ -20,15 +20,18 @@ export default function AdminCoursesPage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
 
+  // §14 — the create form shows only module-relevant fields. The
+  // course leftovers (category, level, old "was" price, badge,
+  // instructor, rating) are gone from the UI; the DB columns stay and
+  // the API defaults them. Thumbnail, exam config and full descriptions
+  // are edited in the module builder (/admin/modules/[id]).
   const [form, setForm] = useState({
     slug: "",
     title_en: "",
     title_ar: "",
     description_en: "",
-    category: "physiology" as CategorySlug,
-    level: "beginner" as CourseLevel,
+    description_ar: "",
     price_egp: 0,
-    old_price_egp: "",
     status: "draft" as ContentStatus,
     // v3 §12 — free-access level for the new module.
     access_level: "paid" as AccessLevel,
@@ -76,7 +79,7 @@ export default function AdminCoursesPage() {
       body: JSON.stringify({
         ...form,
         title_ar: form.title_ar || null,
-        old_price_egp: form.old_price_egp ? Number(form.old_price_egp) : null,
+        description_ar: form.description_ar || null,
       }),
     });
     const data = (await res.json()) as { error?: string };
@@ -89,10 +92,8 @@ export default function AdminCoursesPage() {
       title_en: "",
       title_ar: "",
       description_en: "",
-      category: "physiology",
-      level: "beginner",
+      description_ar: "",
       price_egp: 0,
-      old_price_egp: "",
       status: "draft",
       access_level: "paid",
     });
@@ -299,24 +300,14 @@ export default function AdminCoursesPage() {
             className="h-10 rounded-xl border border-slate-200 px-3 text-sm"
           />
           <select
-            value={form.category}
-            onChange={(e) => setForm({ ...form, category: e.target.value as CategorySlug })}
-            className="h-10 rounded-xl border border-slate-200 px-3 text-sm"
+            value={form.status}
+            onChange={(e) => setForm({ ...form, status: e.target.value as ContentStatus })}
+            className="h-10 rounded-xl border border-slate-200 px-3 text-sm font-bold text-[#0F2640]"
           >
-            <option value="physiology">Physiology</option>
-            <option value="anatomy">Anatomy</option>
-            <option value="internal">Internal Medicine</option>
-            <option value="cardiology">Cardiology</option>
-            <option value="pharma">Pharmacology</option>
-          </select>
-          <select
-            value={form.level}
-            onChange={(e) => setForm({ ...form, level: e.target.value as CourseLevel })}
-            className="h-10 rounded-xl border border-slate-200 px-3 text-sm"
-          >
-            <option value="beginner">Beginner</option>
-            <option value="intermediate">Intermediate</option>
-            <option value="advanced">Advanced</option>
+            <option value="draft">Draft</option>
+            <option value="in_review">In Review</option>
+            <option value="coming_soon">Coming Soon</option>
+            <option value="published">Published</option>
           </select>
           {/* v3 §12 — free access for the new module. */}
           <label className="flex flex-col gap-1 text-xs font-bold text-[#0F2640]">
@@ -339,15 +330,7 @@ export default function AdminCoursesPage() {
               onChange={(e) => setForm({ ...form, price_egp: Number(e.target.value) })}
               placeholder="Module price EGP (0 = not set yet)"
               title="Module price in EGP — set it in admin at publish time; 0 means no price yet and the module cannot be bought."
-              className="w-1/2 h-10 rounded-xl border border-slate-200 px-3 text-sm"
-            />
-            <input
-              type="number"
-              min={0}
-              value={form.old_price_egp}
-              onChange={(e) => setForm({ ...form, old_price_egp: e.target.value })}
-              placeholder="Old Price (optional)"
-              className="w-1/2 h-10 rounded-xl border border-slate-200 px-3 text-sm"
+              className="w-full h-10 rounded-xl border border-slate-200 px-3 text-sm"
             />
           </div>
         </div>
@@ -356,6 +339,14 @@ export default function AdminCoursesPage() {
           placeholder="Description (English)"
           value={form.description_en}
           onChange={(e) => setForm({ ...form, description_en: e.target.value })}
+          className="w-full rounded-xl border border-slate-200 p-3 text-sm"
+        />
+        <textarea
+          rows={2}
+          dir="rtl"
+          placeholder="الوصف بالعربية (اختياري)"
+          value={form.description_ar}
+          onChange={(e) => setForm({ ...form, description_ar: e.target.value })}
           className="w-full rounded-xl border border-slate-200 p-3 text-sm"
         />
         <p className="text-xs text-[#5A6B7C]">
@@ -392,12 +383,11 @@ export default function AdminCoursesPage() {
                     <div>
                       <p className="text-sm font-bold text-[#0F2640]">
                         {course.title_en}{" "}
-                        <span className="text-xs font-normal text-[#5A6B7C]">({course.slug})</span>
+                        <span className="text-xs font-normal text-[#5A6B7C]">({course.slug})</span>{" "}
+                        <AdminStatusBadge status={course.status} />
                       </p>
-                      <p className="text-xs text-[#5A6B7C] capitalize font-latin">
-                        {CATEGORY_LABELS[course.category]} • {course.level} •{" "}
-                        {course.price_egp > 0 ? `EGP ${course.price_egp}` : "No price set yet"}
-                        {course.old_price_egp ? ` (was EGP ${course.old_price_egp})` : ""} •{" "}
+                      <p className="text-xs text-[#5A6B7C] font-latin">
+                        {course.price_egp > 0 ? `EGP ${course.price_egp}` : "No price set yet"} •{" "}
                         {publishedLessonCount}/{courseLessons.length} lessons published
                       </p>
                       {course.status === "published" && publishedLessonCount === 0 && (
@@ -467,6 +457,15 @@ export default function AdminCoursesPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {/* §14 — the module builder is the one place to
+                          build a module from scratch. */}
+                      <a
+                        href={`/admin/modules/${course.id}`}
+                        className="lb-btn-gold h-8 px-3 text-xs inline-flex items-center gap-1"
+                      >
+                        <Wrench className="h-3.5 w-3.5" />
+                        <span>Build</span>
+                      </a>
                       <a
                         href={`/modules/${course.slug}`}
                         target="_blank"

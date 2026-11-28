@@ -11,7 +11,11 @@ const courseSchema = z.object({
   title_ar: z.string().trim().max(160).nullable().optional(),
   description_en: z.string().trim().max(2000).default(""),
   description_ar: z.string().trim().max(2000).nullable().optional(),
-  category: z.enum(["physiology", "anatomy", "internal", "cardiology", "pharma"]),
+  // §14 — module thumbnail (R2 key), edited in the module builder.
+  thumbnail_key: z.string().trim().max(500).nullable().optional(),
+  // §14 — the module form no longer shows a category (a module spans
+  // subjects). The column stays in the DB; new modules default to it.
+  category: z.enum(["physiology", "anatomy", "internal", "cardiology", "pharma"]).default("physiology"),
   level: z.enum(["beginner", "intermediate", "advanced"]).default("beginner"),
   price_egp: z.number().int().min(0).default(75),
   old_price_egp: z.number().int().min(0).nullable().optional(),
@@ -27,10 +31,93 @@ const courseSchema = z.object({
   access_level: accessLevelSchema.default("paid"),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     await requireAdmin();
     const admin = createAdminSupabaseClient();
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+
+    // §14 — module builder payload: one module with its subjects, its
+    // lessons and the per-lesson content counts the publish checklist
+    // needs (questions, flashcards, summary/PDF presence).
+    if (id) {
+      const { data: course } = await admin
+        .from("courses")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
+      if (!course) return NextResponse.json({ error: "Module not found" }, { status: 404 });
+
+      const { data: modules } = await admin
+        .from("modules")
+        .select("*")
+        .eq("course_id", id)
+        .order("sort_order", { ascending: true });
+      const moduleIds = (modules ?? []).map((m) => m.id);
+
+      let lessons: Array<Record<string, unknown>> = [];
+      let questionCounts: Record<string, number> = {};
+      let flashcardCounts: Record<string, number> = {};
+      let assetPresence: Record<string, { hasSummary: boolean; hasPdf: boolean }> = {};
+      if (moduleIds.length > 0) {
+        const [{ data: lessonRows }, { data: qRows }, { data: fRows }, { data: assetRows }] =
+          await Promise.all([
+            admin
+              .from("lessons")
+              .select("*")
+              .in("module_id", moduleIds)
+              .order("sort_order", { ascending: true }),
+            admin.from("questions").select("lesson_id"),
+            admin.from("flashcards").select("lesson_id"),
+            admin
+              .from("lesson_assets")
+              .select("lesson_id, summary_en, summary_ar, summary_points_en, summary_points_ar, r2_pdf_en_key, r2_pdf_ar_key"),
+          ]);
+        lessons = (lessonRows ?? []) as Array<Record<string, unknown>>;
+        const lessonIds = new Set(lessons.map((l) => String(l.id)));
+        for (const row of qRows ?? []) {
+          const lid = (row as { lesson_id?: string }).lesson_id;
+          if (lid && lessonIds.has(lid)) questionCounts[lid] = (questionCounts[lid] ?? 0) + 1;
+        }
+        for (const row of fRows ?? []) {
+          const lid = (row as { lesson_id?: string }).lesson_id;
+          if (lid && lessonIds.has(lid)) flashcardCounts[lid] = (flashcardCounts[lid] ?? 0) + 1;
+        }
+        for (const row of assetRows ?? []) {
+          const a = row as {
+            lesson_id?: string;
+            summary_en?: string | null;
+            summary_ar?: string | null;
+            summary_points_en?: string[] | null;
+            summary_points_ar?: string[] | null;
+            r2_pdf_en_key?: string | null;
+            r2_pdf_ar_key?: string | null;
+          };
+          const lid = a.lesson_id;
+          if (!lid || !lessonIds.has(lid)) continue;
+          assetPresence[lid] = {
+            hasSummary: Boolean(
+              a.summary_en?.trim() ||
+                a.summary_ar?.trim() ||
+                (a.summary_points_en ?? []).length > 0 ||
+                (a.summary_points_ar ?? []).length > 0
+            ),
+            hasPdf: Boolean(a.r2_pdf_en_key || a.r2_pdf_ar_key),
+          };
+        }
+      }
+
+      return NextResponse.json({
+        course,
+        modules: modules ?? [],
+        lessons,
+        questionCounts,
+        flashcardCounts,
+        assetPresence,
+      });
+    }
+
     const [{ data: courses }, { data: modules }, { data: lessons }] = await Promise.all([
       admin.from("courses").select("*").order("created_at", { ascending: true }),
       admin.from("modules").select("*").order("sort_order", { ascending: true }),

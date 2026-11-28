@@ -166,7 +166,7 @@ export default function AdminPaymentsPage() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                 <div className="space-y-2">
-                  <p className="font-bold text-[#0F2640]">Courses</p>
+                  <p className="font-bold text-[#0F2640]">Modules</p>
                   <ul className="list-disc ps-5 text-[#1E293B] space-y-1">
                     {p.courses.map((c) => (
                       <li key={c.id}>{c.title}</li>

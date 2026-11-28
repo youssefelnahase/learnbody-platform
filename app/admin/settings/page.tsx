@@ -125,7 +125,7 @@ export default function AdminSettingsPage() {
         <h2 className="text-base font-bold text-[#0F2640]">Platform Configuration</h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-[#5A6B7C]">Default Course Price (EGP)</label>
+            <label className="text-xs font-semibold text-[#5A6B7C]">Default Module Price (EGP)</label>
             <input
               type="number"
               min={0}

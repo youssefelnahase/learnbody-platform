@@ -37,7 +37,7 @@ export default function AdminOrdersPage() {
           <thead>
             <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
               <th className="py-2.5 pr-4">Student</th>
-              <th className="py-2.5 pr-4">Course</th>
+              <th className="py-2.5 pr-4">Module</th>
               <th className="py-2.5 pr-4">Amount</th>
               <th className="py-2.5 pr-4">Status</th>
               <th className="py-2.5">Date</th>
@@ -82,7 +82,7 @@ export default function AdminOrdersPage() {
           <thead>
             <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
               <th className="py-2.5 pr-4">Email</th>
-              <th className="py-2.5 pr-4">Course / Topic</th>
+              <th className="py-2.5 pr-4">Module</th>
               <th className="py-2.5 pr-4">Locale</th>
               <th className="py-2.5">Date</th>
             </tr>

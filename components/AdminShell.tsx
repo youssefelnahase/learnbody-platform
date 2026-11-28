@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Award,
   BookOpen,
-  CreditCard,
   FileVideo,
   FolderOpen,
   GraduationCap,
@@ -32,21 +31,59 @@ interface AdminNavItem {
   ownerOnly?: boolean;
 }
 
-const ADMIN_NAV: AdminNavItem[] = [
-  { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
-  { label: "Modules", href: "/admin/courses", icon: BookOpen },
-  { label: "Lessons", href: "/admin/lessons", icon: FileVideo },
-  { label: "Final Exams", href: "/admin/exams", icon: GraduationCap },
-  { label: "Certificates", href: "/admin/certificates", icon: Award },
-  { label: "Learning Paths", href: "/admin/paths", icon: MapIcon },
-  { label: "Products", href: "/admin/products", icon: CreditCard },
-  { label: "Students", href: "/admin/students", icon: Users, ownerOnly: true },
-  { label: "Orders", href: "/admin/orders", icon: ShoppingBag, ownerOnly: true },
-  { label: "Payments", href: "/admin/payments", icon: Receipt, ownerOnly: true },
-  { label: "Media Library", href: "/admin/media", icon: FolderOpen },
-  { label: "Discounts", href: "/admin/discounts", icon: Percent, ownerOnly: true },
-  { label: "Settings", href: "/admin/settings", icon: Settings, ownerOnly: true },
+interface AdminNavGroup {
+  /** Group heading shown above its items; null = ungrouped (Dashboard). */
+  heading: string | null;
+  items: AdminNavItem[];
+}
+
+/**
+ * §14 — grouped navigation. The old 13-item flat list read like a pile
+ * of unrelated pages; the groups mirror how the panel is actually used:
+ * build content, run assessment, sell it, manage people, configure.
+ * "Products" is gone: it only duplicated the price/status editing that
+ * now lives in the module builder (/admin/modules/[id]); the old
+ * /admin/products URL redirects to /admin/courses so bookmarks keep working.
+ */
+const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+  { heading: null, items: [{ label: "Dashboard", href: "/admin", icon: LayoutDashboard }] },
+  {
+    heading: "Content",
+    items: [
+      { label: "Modules", href: "/admin/courses", icon: BookOpen },
+      { label: "Lessons", href: "/admin/lessons", icon: FileVideo },
+      { label: "Media Library", href: "/admin/media", icon: FolderOpen },
+    ],
+  },
+  {
+    heading: "Assessment",
+    items: [
+      { label: "Final Exams", href: "/admin/exams", icon: GraduationCap },
+      { label: "Certificates", href: "/admin/certificates", icon: Award },
+    ],
+  },
+  {
+    heading: "Sales",
+    items: [
+      { label: "Orders", href: "/admin/orders", icon: ShoppingBag, ownerOnly: true },
+      { label: "Payments", href: "/admin/payments", icon: Receipt, ownerOnly: true },
+      { label: "Discounts", href: "/admin/discounts", icon: Percent, ownerOnly: true },
+    ],
+  },
+  {
+    heading: "People",
+    items: [{ label: "Students", href: "/admin/students", icon: Users, ownerOnly: true }],
+  },
+  {
+    heading: "Setup",
+    items: [
+      { label: "Learning Paths", href: "/admin/paths", icon: MapIcon },
+      { label: "Settings", href: "/admin/settings", icon: Settings, ownerOnly: true },
+    ],
+  },
 ];
+
+const ADMIN_NAV: AdminNavItem[] = ADMIN_NAV_GROUPS.flatMap((g) => g.items);
 
 export function AdminShell({
   userName,
@@ -62,10 +99,16 @@ export function AdminShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const visibleNav = ADMIN_NAV.filter((item) => !item.ownerOnly || role === "owner");
+  const visibleGroups = ADMIN_NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((item) => !item.ownerOnly || role === "owner"),
+  })).filter((g) => g.items.length > 0);
+  const visibleNav = visibleGroups.flatMap((g) => g.items);
   const currentTitle =
-    visibleNav.find((n) => (n.href === "/admin" ? pathname === "/admin" : pathname.startsWith(n.href)))
-      ?.label ?? "Dashboard";
+    pathname.startsWith("/admin/modules/")
+      ? "Module Builder"
+      : visibleNav.find((n) => (n.href === "/admin" ? pathname === "/admin" : pathname.startsWith(n.href)))
+          ?.label ?? "Dashboard";
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,33 +128,45 @@ export function AdminShell({
           </p>
         </div>
 
-        <nav className="p-3 space-y-1">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
+        <nav className="p-3 space-y-4">
+          {visibleGroups.map((group) => (
+            <div key={group.heading ?? "top"} className="space-y-1">
+              {group.heading && (
+                <p className="px-3.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-widest text-[#B8C6D4]/60">
+                  {group.heading}
+                </p>
+              )}
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  item.href === "/admin"
+                    ? pathname === "/admin"
+                    : pathname.startsWith(item.href) ||
+                      (item.href === "/admin/courses" && pathname.startsWith("/admin/modules/"));
 
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setSidebarOpen(false)}
-                className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                  active
-                    ? "bg-[#1B3A5C] text-white font-bold"
-                    : "text-[#B8C6D4] hover:bg-white/5 hover:text-white"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                    active ? "bg-[#C9A84C]" : "bg-transparent"
-                  }`}
-                />
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setSidebarOpen(false)}
+                    className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                      active
+                        ? "bg-[#1B3A5C] text-white font-bold"
+                        : "text-[#B8C6D4] hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                        active ? "bg-[#C9A84C]" : "bg-transparent"
+                      }`}
+                    />
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
       </div>
 

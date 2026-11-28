@@ -35,7 +35,12 @@ describe("v3 migration 004 (modules restructure)", () => {
   it("grandfathers the paid test purchase and re-points learning paths", () => {
     expect(migration004).toContain("update public.purchases");
     expect(migration004).toContain("and status = 'paid'");
-    expect(migration004).toContain("array_replace(course_ids, v_sensation_id, v_cns_id)");
+    // learning_paths.course_ids is json/jsonb, not a uuid[] array, so
+    // step (f) must use jsonb operators — array_replace / "= ANY" fails
+    // on it with error 42809. Guard against that regression here.
+    expect(migration004).toContain("update public.learning_paths");
+    expect(migration004).toContain("jsonb_array_elements(course_ids::jsonb)");
+    expect(migration004).not.toContain("array_replace(course_ids");
   });
 
   it("drafts the coming_soon placeholders (except CNS)", () => {

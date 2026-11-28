@@ -109,13 +109,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ lesson, assets, questions: questions ?? [], flashcards: flashcards ?? [] });
     }
 
-    const [{ data: lessons }, { data: modules }, { data: courses }, { data: questionRows }] =
+    const [{ data: lessons }, { data: modules }, { data: courses }, { data: questionRows }, { data: flashcardRows }, { data: assetRows }] =
       await Promise.all([
         admin.from("lessons").select("*").order("created_at", { ascending: false }),
         admin.from("modules").select("id, course_id, title_en"),
         admin.from("courses").select("id, slug, title_en, category, status"),
         // v3: question-bank size per lesson (shown as a count indicator).
         admin.from("questions").select("lesson_id"),
+        // §14: flashcard count + summary/PDF presence per lesson (the
+        // builder checklist and the grouped lessons page use these).
+        admin.from("flashcards").select("lesson_id"),
+        admin
+          .from("lesson_assets")
+          .select("lesson_id, summary_en, summary_ar, summary_points_en, summary_points_ar, r2_pdf_en_key, r2_pdf_ar_key"),
       ]);
 
     const questionCounts: Record<string, number> = {};
@@ -124,11 +130,43 @@ export async function GET(request: Request) {
       if (lessonId) questionCounts[lessonId] = (questionCounts[lessonId] ?? 0) + 1;
     }
 
+    const flashcardCounts: Record<string, number> = {};
+    for (const row of flashcardRows ?? []) {
+      const lessonId = (row as { lesson_id?: string }).lesson_id;
+      if (lessonId) flashcardCounts[lessonId] = (flashcardCounts[lessonId] ?? 0) + 1;
+    }
+
+    const assetPresence: Record<string, { hasSummary: boolean; hasPdf: boolean }> = {};
+    for (const row of assetRows ?? []) {
+      const a = row as {
+        lesson_id?: string;
+        summary_en?: string | null;
+        summary_ar?: string | null;
+        summary_points_en?: string[] | null;
+        summary_points_ar?: string[] | null;
+        r2_pdf_en_key?: string | null;
+        r2_pdf_ar_key?: string | null;
+      };
+      const lid = a.lesson_id;
+      if (!lid) continue;
+      assetPresence[lid] = {
+        hasSummary: Boolean(
+          a.summary_en?.trim() ||
+            a.summary_ar?.trim() ||
+            (a.summary_points_en ?? []).length > 0 ||
+            (a.summary_points_ar ?? []).length > 0
+        ),
+        hasPdf: Boolean(a.r2_pdf_en_key || a.r2_pdf_ar_key),
+      };
+    }
+
     return NextResponse.json({
       lessons: lessons ?? [],
       modules: modules ?? [],
       courses: courses ?? [],
       questionCounts,
+      flashcardCounts,
+      assetPresence,
     });
   } catch (err) {
     if (err instanceof AuthError) {

@@ -2,11 +2,13 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Edit3, Plus, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Edit3, Plus, Upload } from "lucide-react";
 import type { AccessLevel, ContentStatus, Lesson } from "@/lib/types";
 import { effectiveStatus } from "@/lib/content-status";
 import { resolveFreeSource, resolveLessonAccess } from "@/lib/access";
 import { useI18n } from "@/components/I18nProvider";
+import { AdminAccessBadge, AdminEmptyState, AdminStatusBadge } from "@/components/AdminUI";
+import { lessonCompleteness } from "@/lib/module-checklist";
 
 interface ModuleItem {
   id: string;
@@ -74,8 +76,19 @@ export function AdminLessonsContent() {
   const [courses, setCourses] = useState<CourseItem[]>([]);
   // v3: how many questions each lesson's bank has (target: 10-20 per lesson).
   const [questionCounts, setQuestionCounts] = useState<Record<string, number>>({});
+  // §14: flashcards per lesson + summary/PDF presence (completeness chips).
+  const [flashcardCounts, setFlashcardCounts] = useState<Record<string, number>>({});
+  const [assetPresence, setAssetPresence] = useState<
+    Record<string, { hasSummary: boolean; hasPdf: boolean }>
+  >({});
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  // §14 — group filters (module / subject), plus the builder's return link.
+  const [moduleFilter, setModuleFilter] = useState<string>("all");
+  const [subjectFilter, setSubjectFilter] = useState<string>("all");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const returnParam = searchParams.get("return") || "";
+  const subjectParam = searchParams.get("subject") || "";
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -120,13 +133,23 @@ export function AdminLessonsContent() {
         modules?: ModuleItem[];
         courses?: CourseItem[];
         questionCounts?: Record<string, number>;
+        flashcardCounts?: Record<string, number>;
+        assetPresence?: Record<string, { hasSummary: boolean; hasPdf: boolean }>;
       };
       setLessons(data.lessons ?? []);
       setModules(data.modules ?? []);
       setCourses(data.courses ?? []);
       setQuestionCounts(data.questionCounts ?? {});
+      setFlashcardCounts(data.flashcardCounts ?? {});
+      setAssetPresence(data.assetPresence ?? {});
       if (!form.module_id && data.modules?.[0]?.id) {
-        setForm((f) => ({ ...f, module_id: data.modules![0].id }));
+        // §14 — the module builder links here with ?subject=<subject id>
+        // to pre-select the subject for a new lesson.
+        const preselect =
+          subjectParam && data.modules.some((m) => m.id === subjectParam)
+            ? subjectParam
+            : data.modules[0].id;
+        setForm((f) => ({ ...f, module_id: preselect }));
       }
     }
     setLoading(false);
@@ -141,7 +164,11 @@ export function AdminLessonsContent() {
     if (!lessonId) {
       setEditingId(null);
       setForm({
-        module_id: modules[0]?.id ?? "",
+        // §14 — pre-select the builder's subject (?subject=) when present.
+        module_id:
+          subjectParam && modules.some((m) => m.id === subjectParam)
+            ? subjectParam
+            : (modules[0]?.id ?? ""),
         slug: "",
         title_en: "",
         title_ar: "",
@@ -385,16 +412,46 @@ export function AdminLessonsContent() {
     await loadList();
   };
 
+  const moduleCourseMap = new Map(modules.map((m) => [m.id, m.course_id]));
+  const courseMap = new Map(courses.map((c) => [c.id, c]));
+
+  // §14 — grouped by Module → Subject, with module / subject / status /
+  // search filters.
   const filteredLessons = lessons.filter((l) => {
     if (statusFilter !== "all" && l.status !== statusFilter) return false;
+    if (moduleFilter !== "all" && moduleCourseMap.get(l.module_id) !== moduleFilter) return false;
+    if (subjectFilter !== "all" && l.module_id !== subjectFilter) return false;
     if (qFilter && !l.title_en.toLowerCase().includes(qFilter) && !l.slug.includes(qFilter)) {
       return false;
     }
     return true;
   });
 
-  const moduleCourseMap = new Map(modules.map((m) => [m.id, m.course_id]));
-  const courseMap = new Map(courses.map((c) => [c.id, c]));
+  // Group the filtered lessons: module (course) -> subject (module row) -> lessons.
+  const grouped = courses
+    .filter((c) => moduleFilter === "all" || c.id === moduleFilter)
+    .map((course) => {
+      const courseSubjects = modules
+        .filter((m) => m.course_id === course.id)
+        .filter((m) => subjectFilter === "all" || m.id === subjectFilter)
+        .sort((a, b) => a.title_en.localeCompare(b.title_en));
+      const subjects = courseSubjects
+        .map((subject) => ({
+          subject,
+          lessons: filteredLessons
+            .filter((l) => l.module_id === subject.id)
+            .sort((a, b) => a.title_en.localeCompare(b.title_en)),
+        }))
+        .filter((g) => g.lessons.length > 0);
+      // Lessons whose subject was deleted (orphans) still show under the module.
+      const orphanLessons = filteredLessons.filter(
+        (l) =>
+          moduleCourseMap.get(l.module_id) === course.id &&
+          !courseSubjects.some((m) => m.id === l.module_id)
+      );
+      return { course, subjects, orphanLessons };
+    })
+    .filter((g) => g.subjects.length > 0 || g.orphanLessons.length > 0);
 
   // Course of the lesson currently open in the editor (for the status hint).
   const formCourseId = moduleCourseMap.get(form.module_id);
@@ -410,10 +467,157 @@ export function AdminLessonsContent() {
     formCourse ?? null
   );
 
+  // §14 — one lesson row, reused by every group (subject groups and the
+  // orphan group). Kept as a render helper (not a component) so it can
+  // close over the page's handlers without remounting.
+  const renderLessonRow = (l: Lesson) => {
+    const cId = moduleCourseMap.get(l.module_id);
+    const course = cId ? courseMap.get(cId) : undefined;
+    // The module status is the source of truth: show what the public
+    // actually sees (a lesson can never be more visible than its
+    // module), and flag when it differs from the lesson's stored status.
+    const effective = course ? effectiveStatus(l.status, course.status) : l.status;
+    const c = lessonCompleteness(
+      l,
+      questionCounts[l.id] ?? 0,
+      flashcardCounts[l.id] ?? 0,
+      assetPresence[l.id]
+    );
+    const subj = modules.find((m) => m.id === l.module_id);
+    const access = resolveLessonAccess(l, subj ?? null, course ?? null, false);
+    return (
+      <div key={l.id} className="py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50/70 rounded-lg px-2">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-[#0F2640] truncate">
+            {l.title_en} <span className="text-xs font-normal text-[#5A6B7C]">({l.slug})</span>
+          </p>
+          <p className="flex flex-wrap items-center gap-1.5 mt-1">
+            <AdminStatusBadge status={effective} />
+            {effective !== l.status && (
+              <span className="text-[11px] text-[#5A6B7C]">
+                Stored: {l.status.replace("_", " ")} — limited by module:{" "}
+                {course?.status.replace("_", " ")}
+              </span>
+            )}
+            <AdminAccessBadge level={access.isFullyFree ? "full" : access.isVideoOnlyFree ? "video_only" : "paid"} />
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                c.hasVideo ? "bg-[#10B981]/15 text-[#047857]" : "bg-red-50 text-red-700"
+              }`}
+            >
+              {c.hasVideo ? "Video ✓" : "No video"}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                c.hasSummary ? "bg-[#10B981]/15 text-[#047857]" : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {c.hasSummary ? "Summary ✓" : "No summary"}
+            </span>
+            <a
+              href={`/admin/lessons?edit=${l.id}${returnParam ? `&return=${encodeURIComponent(returnParam)}` : ""}`}
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold hover:underline ${
+                c.questionsOk ? "bg-[#10B981]/15 text-[#047857]" : "bg-amber-100 text-amber-800"
+              }`}
+              title="Open the question bank editor"
+            >
+              Questions {c.questionCount} / 10–20
+            </a>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                c.flashcardsOk ? "bg-[#10B981]/15 text-[#047857]" : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              Flashcards {c.flashcardCount} / 6
+            </span>
+            {c.reviewed && (
+              <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[11px] font-bold text-[#047857]">
+                Medically reviewed
+              </span>
+            )}
+            <span className="text-[11px] text-[#5A6B7C] font-latin">{l.video_duration_sec}s</span>
+          </p>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => openEditor(l.id)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#0F2640] hover:bg-slate-100 cursor-pointer"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+            <span>Edit</span>
+          </button>
+          {effective !== "published" && (
+            <button
+              type="button"
+              onClick={() => handleQuickStatus(l.id, "published")}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#10B981] px-2.5 py-1.5 text-xs font-bold text-white hover:brightness-95 cursor-pointer"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Publish</span>
+            </button>
+          )}
+          {effective === "published" && (
+            <button
+              type="button"
+              onClick={() => handleQuickStatus(l.id, "draft")}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-[#5A6B7C] cursor-pointer"
+            >
+              Unpublish
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
+      {/* §14 — back to the module builder when this page was opened from it. */}
+      {returnParam && (
+        <a
+          href={returnParam}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
+        >
+          ← Back to module builder
+        </a>
+      )}
+
+      {/* §14 — filters: module, subject, status, search (search comes from
+          the top bar ?q=). */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={moduleFilter}
+            onChange={(e) => {
+              setModuleFilter(e.target.value);
+              setSubjectFilter("all");
+            }}
+            className="h-9 rounded-full border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F2640]"
+            title="Filter by module"
+          >
+            <option value="all">All modules</option>
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title_en}
+              </option>
+            ))}
+          </select>
+          <select
+            value={subjectFilter}
+            onChange={(e) => setSubjectFilter(e.target.value)}
+            className="h-9 rounded-full border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F2640]"
+            title="Filter by subject"
+          >
+            <option value="all">All subjects</option>
+            {modules
+              .filter((m) => moduleFilter === "all" || m.course_id === moduleFilter)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title_en}
+                </option>
+              ))}
+          </select>
           {["all", "published", "in_review", "draft", "coming_soon"].map((s) => (
             <button
               key={s}
@@ -565,7 +769,7 @@ export function AdminLessonsContent() {
           {/* R2 Media Uploads (Video, Subtitles EN/AR, Arabic Dub, PDF EN/AR) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl bg-[#F5F0E8] p-4">
             {[
-              { label: "Course Video (.mp4)", type: "video" as const, field: "r2_video_key" as const, accept: "video/mp4" },
+              { label: "Lesson Video (.mp4)", type: "video" as const, field: "r2_video_key" as const, accept: "video/mp4" },
               { label: "English Subtitles (.vtt)", type: "subtitle" as const, field: "r2_subtitles_en_key" as const, accept: ".vtt,text/vtt" },
               { label: "Arabic Subtitles (.vtt)", type: "subtitle" as const, field: "r2_subtitles_ar_key" as const, accept: ".vtt,text/vtt" },
               { label: "Arabic Dub Audio (.mp3/.m4a)", type: "audio" as const, field: "r2_audio_dub_ar_key" as const, accept: "audio/*" },
@@ -873,126 +1077,110 @@ Options are inserted exactly as pasted — nothing is shuffled. Arabic fields st
         </form>
       )}
 
-      {/* Lessons Table */}
+      {/* §14 — Lessons grouped by Module → Subject (collapsible), instead
+          of one flat list. */}
       {loading ? (
         <p className="text-sm text-[#5A6B7C]">Loading lessons...</p>
+      ) : grouped.length === 0 ? (
+        <AdminEmptyState
+          title="No lessons match these filters"
+          hint="Try a different module, subject or status — or create the first lesson."
+          action={
+            <button
+              type="button"
+              onClick={() => openEditor(null)}
+              className="lb-btn-gold h-10 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              New Lesson
+            </button>
+          }
+        />
       ) : (
-        <div className="lb-card p-6 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-[#5A6B7C]">
-                <th className="py-2.5 pr-4">Lesson</th>
-                <th className="py-2.5 pr-4">Module</th>
-                <th className="py-2.5 pr-4">Questions</th>
-                <th className="py-2.5 pr-4">Access</th>
-                <th className="py-2.5 pr-4">Status</th>
-                <th className="py-2.5 pr-4">Duration</th>
-                <th className="py-2.5 text-right">Workflow Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredLessons.map((l) => {
-                const cId = moduleCourseMap.get(l.module_id);
-                const course = cId ? courseMap.get(cId) : undefined;
-                // The course status is the source of truth: show what the
-                // public actually sees (a lesson can never be more visible
-                // than its course), and flag when it differs from the
-                // lesson's stored status.
-                const effective = course ? effectiveStatus(l.status, course.status) : l.status;
-                return (
-                  <tr key={l.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 pr-4 font-bold text-[#0F2640]">{l.title_en}</td>
-                    <td className="py-3 pr-4 text-xs text-[#5A6B7C]">{course?.title_en ?? "—"}</td>
-                    <td className="py-3 pr-4 text-xs font-bold text-[#0F2640] font-latin">
-                      {questionCounts[l.id] ?? 0}
-                      <span className="font-normal text-[#5A6B7C]"> / 10–20</span>
-                    </td>
-                    {/* v3 §12 — effective free access (lesson / subject /
-                        module, most permissive wins). */}
-                    <td className="py-3 pr-4">
-                      {(() => {
-                        const subj = modules.find((m) => m.id === l.module_id);
-                        const effective = resolveLessonAccess(
-                          l,
-                          subj ?? null,
-                          course ?? null,
-                          false
-                        );
-                        return (
-                          <span
-                            className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                              effective.isFullyFree
-                                ? "bg-[#10B981]/15 text-[#047857]"
-                                : effective.isVideoOnlyFree
-                                  ? "bg-[#38BDF8]/15 text-[#0369A1]"
-                                  : "bg-slate-200 text-[#5A6B7C]"
-                            }`}
+        <div className="space-y-4">
+          {grouped.map(({ course, subjects, orphanLessons }) => {
+            const moduleKey = `module:${course.id}`;
+            const moduleCollapsed = collapsed[moduleKey] ?? false;
+            const moduleLessonCount =
+              subjects.reduce((n, s) => n + s.lessons.length, 0) + orphanLessons.length;
+            return (
+              <div key={course.id} className="lb-card p-6 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed((c) => ({ ...c, [moduleKey]: !moduleCollapsed }))}
+                    className="flex items-center gap-2 text-left cursor-pointer"
+                  >
+                    {moduleCollapsed ? (
+                      <ChevronRight className="h-4 w-4 text-[#5A6B7C]" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-[#5A6B7C]" />
+                    )}
+                    <span className="text-base font-bold text-[#0F2640]">
+                      Module: {course.title_en}
+                    </span>
+                    <AdminStatusBadge status={course.status} />
+                    <span className="text-xs text-[#5A6B7C]">
+                      {moduleLessonCount} lesson(s)
+                    </span>
+                  </button>
+                  <a
+                    href={`/admin/modules/${course.id}`}
+                    className="text-xs font-semibold text-[#0284C7] hover:underline"
+                  >
+                    Open module builder →
+                  </a>
+                </div>
+
+                {!moduleCollapsed && (
+                  <div className="space-y-4 pl-2">
+                    {subjects.map(({ subject, lessons: subjectLessons }) => {
+                      const subjectKey = `subject:${subject.id}`;
+                      const subjectCollapsed = collapsed[subjectKey] ?? false;
+                      return (
+                        <div key={subject.id} className="border-l-2 border-[#E8D5B7] pl-4 space-y-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsed((c) => ({ ...c, [subjectKey]: !subjectCollapsed }))
+                            }
+                            className="flex items-center gap-2 text-left cursor-pointer"
                           >
-                            {effective.isFullyFree
-                              ? t.access.freeBadge
-                              : effective.isVideoOnlyFree
-                                ? t.access.videoOnlyBadge
-                                : t.access.paid}
-                          </span>
-                        );
-                      })()}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span
-                        className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
-                          effective === "published"
-                            ? "bg-[#10B981]/15 text-[#047857]"
-                            : effective === "in_review"
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-slate-200 text-[#5A6B7C]"
-                        }`}
-                      >
-                        {effective.replace("_", " ")}
-                      </span>
-                      {effective !== l.status && (
-                        <p className="text-[11px] text-[#5A6B7C] mt-0.5">
-                          Stored: {l.status.replace("_", " ")} — limited by module:{" "}
-                          {course?.status.replace("_", " ")}
+                            {subjectCollapsed ? (
+                              <ChevronRight className="h-4 w-4 text-[#5A6B7C]" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4 text-[#5A6B7C]" />
+                            )}
+                            <span className="text-sm font-bold text-[#0F2640]">
+                              Subject: {subject.title_en}
+                            </span>
+                            <span className="text-xs text-[#5A6B7C]">
+                              {subjectLessons.length} lesson(s)
+                            </span>
+                          </button>
+                          {!subjectCollapsed && (
+                            <div className="divide-y divide-slate-100">
+                              {subjectLessons.map((l) => renderLessonRow(l))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {orphanLessons.length > 0 && (
+                      <div className="border-l-2 border-red-200 pl-4 space-y-1">
+                        <p className="text-sm font-bold text-red-700">
+                          No subject ({orphanLessons.length} lesson(s) — their subject was deleted)
                         </p>
-                      )}
-                    </td>
-                  <td className="py-3 pr-4 text-xs font-latin text-[#5A6B7C]">
-                    {l.video_duration_sec}s
-                  </td>
-                  <td className="py-3 text-right space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => openEditor(l.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-[#0F2640] hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span>Edit</span>
-                    </button>
-                    {effective !== "published" && (
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStatus(l.id, "published")}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#10B981] px-2.5 py-1 text-xs font-bold text-white hover:brightness-95 cursor-pointer"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Publish</span>
-                      </button>
+                        <div className="divide-y divide-slate-100">
+                          {orphanLessons.map((l) => renderLessonRow(l))}
+                        </div>
+                      </div>
                     )}
-                    {effective === "published" && (
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStatus(l.id, "draft")}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-[#5A6B7C] cursor-pointer"
-                      >
-                        Unpublish
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-          </table>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
